@@ -1,7 +1,15 @@
+import 'package:curved_navigation_bar/curved_navigation_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:kosku_app/core/theme/app_theme.dart';
+import 'package:kosku_app/models/transaction_model.dart';
+import 'package:kosku_app/providers/auth_provider.dart';
 import 'package:kosku_app/providers/theme_provider.dart';
+import 'package:kosku_app/providers/transaction_provider.dart';
+import 'package:kosku_app/views/screens/login_screen.dart';
+import 'package:kosku_app/views/screens/transaction_form_screen.dart';
+import 'package:kosku_app/views/screens/transaction_list_screen.dart';
+import 'package:kosku_app/views/widgets/theme_sheet.dart';
 import 'package:provider/provider.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -14,439 +22,394 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   int _selectedIndex = 0;
 
-  // Data dummy sementara sebelum disambungkan ke REST API Yasmin
-  final int _totalIncome = 1500000;
-  final int _totalExpense = 1080000;
-  final int _daysUntilAllowance = 12;
-
-  final List<_DummyTransaction> _recentTransactions = const [
-    _DummyTransaction(
-      title: 'Warteg Bu Ani',
-      category: 'Makan',
-      date: '22 Des 2026',
-      amount: -18000,
-      icon: Icons.restaurant_rounded,
-      color: Color(0xFF10B981),
-    ),
-    _DummyTransaction(
-      title: 'Laundry Kiloan',
-      category: 'Laundry',
-      date: '21 Des 2026',
-      amount: -25000,
-      icon: Icons.local_laundry_service_rounded,
-      color: Color(0xFF3B82F6),
-    ),
-    _DummyTransaction(
-      title: 'Print Makalah',
-      category: 'Print',
-      date: '20 Des 2026',
-      amount: -12000,
-      icon: Icons.print_rounded,
-      color: Color(0xFF8B5CF6),
-    ),
-    _DummyTransaction(
-      title: 'Kiriman Tambahan',
-      category: 'Pemasukan',
-      date: '19 Des 2026',
-      amount: 200000,
-      icon: Icons.payments_rounded,
-      color: Color(0xFF0F766E),
-    ),
-  ];
-
-  String _formatRupiah(int amount) {
+  String _formatRupiah(int amount, {bool showNegativeSign = false}) {
     final formatter = NumberFormat.currency(
       locale: 'id_ID',
       symbol: 'Rp ',
       decimalDigits: 0,
     );
-    return formatter.format(amount.abs());
+    final formatted = formatter.format(amount.abs());
+    if (showNegativeSign && amount < 0) return '-$formatted';
+    return formatted;
+  }
+
+  String _formatShortDate(DateTime date) {
+    return DateFormat('d MMM yyyy', 'id_ID').format(date);
+  }
+
+  Color _parseHexColor(String hex) {
+    final cleaned = hex.replaceAll('#', '').trim();
+    final fullHex = cleaned.length == 6 ? 'FF$cleaned' : cleaned;
+    final value = int.tryParse(fullHex, radix: 16);
+    if (value == null) return const Color(0xFF0F766E);
+    return Color(value);
+  }
+
+  IconData _iconForCategory(String category) {
+    switch (category.toLowerCase()) {
+      case 'makan':
+        return Icons.restaurant_rounded;
+      case 'kos':
+        return Icons.home_work_rounded;
+      case 'laundry':
+        return Icons.local_laundry_service_rounded;
+      case 'print':
+        return Icons.print_rounded;
+      case 'hiburan':
+        return Icons.movie_outlined;
+      case 'uang saku':
+      case 'pemasukan':
+        return Icons.payments_rounded;
+      default:
+        return Icons.receipt_long_rounded;
+    }
+  }
+
+  Future<void> _confirmLogout(BuildContext context) async {
+    final colorScheme = Theme.of(context).colorScheme;
+
+    final shouldLogout = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+          title: const Row(
+            children: [
+              Icon(Icons.logout_rounded, size: 22),
+              SizedBox(width: 8),
+              Text('Keluar Akun?'),
+            ],
+          ),
+          content: const Text(
+            'Sesi login kamu akan dihapus. Kamu perlu masuk kembali untuk mengakses KosKu.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: colorScheme.error,
+                foregroundColor: colorScheme.onError,
+              ),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Keluar'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (shouldLogout != true || !context.mounted) return;
+
+    await context.read<AuthProvider>().logout();
+    if (!context.mounted) return;
+
+    Navigator.of(context).pushAndRemoveUntil(
+      PageRouteBuilder(
+        transitionDuration: const Duration(milliseconds: 400),
+        pageBuilder: (_, __, ___) => const LoginScreen(),
+        transitionsBuilder: (_, animation, __, child) {
+          return FadeTransition(
+            opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
+            child: child,
+          );
+        },
+      ),
+      (route) => false,
+    );
   }
 
   void _openThemeSheet(BuildContext context) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      enableDrag: false, // supaya geser kotak warna tidak menutup sheet
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (sheetContext) {
-        return Consumer<ThemeProvider>(
-          builder: (context, themeProvider, _) {
-            final isDark = Theme.of(context).brightness == Brightness.dark;
-            final primaryText =
-                isDark ? const Color(0xFFF8FAFC) : const Color(0xFF0F172A);
-            final mutedText =
-                isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
-            final borderColor =
-                isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
-
-            return SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 40,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: borderColor,
-                          borderRadius: BorderRadius.circular(99),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      'Tampilan & Tema',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                        color: primaryText,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Atur mode layar dan warna aksen aplikasi.',
-                      style: TextStyle(fontSize: 13, color: mutedText),
-                    ),
-                    const SizedBox(height: 18),
-                    Text(
-                      'Mode Tampilan',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: primaryText,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        _buildModeOption(
-                          label: 'Terang',
-                          icon: Icons.light_mode_rounded,
-                          selected: themeProvider.themeMode == ThemeMode.light,
-                          accent: themeProvider.seedColor,
-                          borderColor: borderColor,
-                          onTap: () =>
-                              themeProvider.setThemeMode(ThemeMode.light),
-                        ),
-                        const SizedBox(width: 10),
-                        _buildModeOption(
-                          label: 'Gelap',
-                          icon: Icons.dark_mode_rounded,
-                          selected: themeProvider.themeMode == ThemeMode.dark,
-                          accent: themeProvider.seedColor,
-                          borderColor: borderColor,
-                          onTap: () =>
-                              themeProvider.setThemeMode(ThemeMode.dark),
-                        ),
-                        const SizedBox(width: 10),
-                        _buildModeOption(
-                          label: 'Sistem',
-                          icon: Icons.brightness_auto_rounded,
-                          selected: themeProvider.themeMode == ThemeMode.system,
-                          accent: themeProvider.seedColor,
-                          borderColor: borderColor,
-                          onTap: () =>
-                              themeProvider.setThemeMode(ThemeMode.system),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 20),
-                    Text(
-                      'Warna Tema Aplikasi',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: primaryText,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: AppTheme.presets.map((preset) {
-                        final isSelected =
-                            themeProvider.seedColor.toARGB32() ==
-                                preset.color.toARGB32();
-                        return InkWell(
-                          borderRadius: BorderRadius.circular(14),
-                          onTap: () =>
-                              themeProvider.setSeedColor(preset.color),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 4,
-                            ),
-                            child: Column(
-                              children: [
-                                Container(
-                                  width: 48,
-                                  height: 48,
-                                  decoration: BoxDecoration(
-                                    color: preset.color,
-                                    shape: BoxShape.circle,
-                                    border: isSelected
-                                        ? Border.all(
-                                            color: primaryText,
-                                            width: 3,
-                                          )
-                                        : null,
-                                  ),
-                                  child: isSelected
-                                      ? const Icon(
-                                          Icons.check_rounded,
-                                          color: Colors.white,
-                                        )
-                                      : null,
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  preset.name,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: isSelected
-                                        ? FontWeight.w600
-                                        : FontWeight.w400,
-                                    color: isSelected ? primaryText : mutedText,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
+      builder: (_) => const ThemeSheet(),
     );
   }
 
-  Widget _buildModeOption({
-    required String label,
-    required IconData icon,
-    required bool selected,
-    required Color accent,
-    required Color borderColor,
-    required VoidCallback onTap,
+  Widget _buildAnimatedRupiah({
+    required int value,
+    required TextStyle style,
+    String suffix = '',
+    bool showNegativeSign = false,
+    Duration duration = const Duration(milliseconds: 900),
   }) {
-    return Expanded(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          decoration: BoxDecoration(
-            color: selected ? accent.withAlpha(30) : Colors.transparent,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: selected ? accent : borderColor,
-              width: selected ? 1.8 : 1,
-            ),
-          ),
-          child: Column(
-            children: [
-              Icon(icon, size: 20, color: selected ? accent : null),
-              const SizedBox(height: 4),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                  color: selected ? accent : null,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: value.toDouble()),
+      duration: duration,
+      curve: Curves.easeOutCubic,
+      builder: (context, animatedValue, _) {
+        final formatted = _formatRupiah(
+          animatedValue.round(),
+          showNegativeSign: showNegativeSign,
+        );
+        return Text('$formatted$suffix', style: style);
+      },
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final themeProvider = context.watch<ThemeProvider>();
+    final txProvider = context.watch<TransactionProvider>();
+    final authProvider = context.watch<AuthProvider>();
+
     final seedColor = themeProvider.seedColor;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final cardColor = isDark ? const Color(0xFF1E293B) : Colors.white;
-    final borderColor =
-        isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
-    final primaryText =
-        isDark ? const Color(0xFFF8FAFC) : const Color(0xFF0F172A);
-    final mutedText =
-        isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    final borderColor = isDark
+        ? const Color(0xFF334155)
+        : const Color(0xFFE2E8F0);
+    final primaryText = isDark
+        ? const Color(0xFFF8FAFC)
+        : const Color(0xFF0F172A);
+    final mutedText = isDark
+        ? const Color(0xFF94A3B8)
+        : const Color(0xFF64748B);
 
-    final balance = _totalIncome - _totalExpense;
-    final safeDaily = _daysUntilAllowance > 0
-        ? (balance / _daysUntilAllowance).floor()
-        : balance;
-    final usedRatio =
-        _totalIncome > 0 ? (_totalExpense / _totalIncome).clamp(0.0, 1.0) : 0.0;
-    final usedPercent = (usedRatio * 100).round();
+    final navIconColor = seedColor.computeLuminance() > 0.62
+        ? const Color(0xFF0F172A)
+        : Colors.white;
 
     return Scaffold(
+      extendBody: true, // cekungan curved bar menyatu dengan latar
       body: SafeArea(
-        child: _selectedIndex == 0
-            ? _buildDashboardBody(
-                context: context,
-                themeProvider: themeProvider,
-                seedColor: seedColor,
-                isDark: isDark,
-                cardColor: cardColor,
-                borderColor: borderColor,
-                primaryText: primaryText,
-                mutedText: mutedText,
-                balance: balance,
-                safeDaily: safeDaily,
-                usedRatio: usedRatio,
-                usedPercent: usedPercent,
-              )
-            : _buildPlaceholderTab(
-                tabIndex: _selectedIndex,
-                primaryText: primaryText,
-                mutedText: mutedText,
-              ),
+        bottom: false,
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 220),
+          child: _selectedIndex == 0
+              ? _buildDashboardBody(
+                  key: const ValueKey('tab_home'),
+                  context: context,
+                  themeProvider: themeProvider,
+                  txProvider: txProvider,
+                  authProvider: authProvider,
+                  seedColor: seedColor,
+                  isDark: isDark,
+                  cardColor: cardColor,
+                  borderColor: borderColor,
+                  primaryText: primaryText,
+                  mutedText: mutedText,
+                )
+              : _selectedIndex == 1
+              ? const TransactionListScreen(key: ValueKey('tab_transactions'))
+              : _buildPlaceholderTab(
+                  key: ValueKey('tab_$_selectedIndex'),
+                  tabIndex: _selectedIndex,
+                  primaryText: primaryText,
+                  mutedText: mutedText,
+                ),
+        ),
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Form Tambah Transaksi akan dibuat di tahap berikutnya.'),
-            ),
-          );
-        },
-        backgroundColor: seedColor,
-        foregroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        child: const Icon(Icons.add_rounded, size: 28),
+      floatingActionButton: Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: FloatingActionButton(
+          onPressed: () {
+            Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const TransactionFormScreen()),
+            );
+          },
+          backgroundColor: seedColor,
+          foregroundColor: navIconColor,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: const Icon(Icons.add_rounded, size: 28),
+        ),
       ),
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: _selectedIndex,
-        onTap: (index) => setState(() => _selectedIndex = index),
-        type: BottomNavigationBarType.fixed,
-        selectedItemColor: Theme.of(context).colorScheme.primary,
-        unselectedItemColor: mutedText,
-        backgroundColor: cardColor,
-        items: const [
-          BottomNavigationBarItem(
-            icon: Icon(Icons.home_outlined),
-            activeIcon: Icon(Icons.home_rounded),
-            label: 'Beranda',
+      bottomNavigationBar: CurvedNavigationBar(
+        index: _selectedIndex,
+        height: 60, // batas maksimal bawaan package ini 75
+        color: seedColor,
+        buttonBackgroundColor: seedColor,
+        backgroundColor: Colors.transparent,
+        animationCurve: Curves.easeInOutCubic,
+        animationDuration: const Duration(milliseconds: 450),
+        items: [
+          Icon(
+            _selectedIndex == 0 ? Icons.home_rounded : Icons.home_outlined,
+            size: 26,
+            color: navIconColor,
           ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.receipt_long_outlined),
-            activeIcon: Icon(Icons.receipt_long_rounded),
-            label: 'Transaksi',
+          Icon(
+            _selectedIndex == 1
+                ? Icons.receipt_long_rounded
+                : Icons.receipt_long_outlined,
+            size: 26,
+            color: navIconColor,
           ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.savings_outlined),
-            activeIcon: Icon(Icons.savings_rounded),
-            label: 'Budget',
+          Icon(
+            _selectedIndex == 2
+                ? Icons.savings_rounded
+                : Icons.savings_outlined,
+            size: 26,
+            color: navIconColor,
           ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.person_outline_rounded),
-            activeIcon: Icon(Icons.person_rounded),
-            label: 'Profil',
+          Icon(
+            _selectedIndex == 3
+                ? Icons.person_rounded
+                : Icons.person_outline_rounded,
+            size: 26,
+            color: navIconColor,
           ),
         ],
+        onTap: (index) => setState(() => _selectedIndex = index),
       ),
     );
   }
 
   Widget _buildDashboardBody({
+    Key? key,
     required BuildContext context,
     required ThemeProvider themeProvider,
+    required TransactionProvider txProvider,
+    required AuthProvider authProvider,
     required Color seedColor,
     required bool isDark,
     required Color cardColor,
     required Color borderColor,
     required Color primaryText,
     required Color mutedText,
-    required int balance,
-    required int safeDaily,
-    required double usedRatio,
-    required int usedPercent,
   }) {
-    final categories = const [
-      ('Makan', Color(0xFF10B981)),
-      ('Kos', Color(0xFFF59E0B)),
-      ('Laundry', Color(0xFF3B82F6)),
-      ('Print', Color(0xFF8B5CF6)),
-      ('Hiburan', Color(0xFFEC4899)),
-    ];
+    final displayName = authProvider.displayName.trim().isEmpty
+        ? 'Anak Kos'
+        : authProvider.displayName.trim();
+    final initial = displayName[0].toUpperCase();
+
+    final balance = txProvider.balance;
+    final totalIncome = txProvider.totalIncome;
+    final totalExpense = txProvider.totalExpense;
+    final safeDaily = txProvider.dailySafeLimit;
+    final daysUntilPayday = txProvider.daysUntilPayday;
+    final usedRatio = txProvider.expenseRatio;
+    final usedPercent = txProvider.expensePercent;
+    final recentTransactions = txProvider.recentTransactions;
+
+    // Warna kartu status budget otomatis mengikuti persentase terpakai
+    final Color statusColor;
+    final Color statusBg;
+    final Color statusBorder;
+    final Color statusTextDark;
+    final IconData statusIcon;
+
+    if (usedPercent >= 85) {
+      statusColor = AppTheme.expenseColor;
+      statusBg = isDark ? const Color(0xFF2D1519) : const Color(0xFFFEF2F2);
+      statusBorder = isDark ? const Color(0xFF7F1D1D) : const Color(0xFFFECACA);
+      statusTextDark = isDark
+          ? const Color(0xFFFCA5A5)
+          : const Color(0xFF991B1B);
+      statusIcon = Icons.warning_amber_rounded;
+    } else if (usedPercent >= 60) {
+      statusColor = AppTheme.warningColor;
+      statusBg = isDark ? const Color(0xFF2B2110) : const Color(0xFFFFFBEB);
+      statusBorder = isDark ? const Color(0xFF78350F) : const Color(0xFFFDE68A);
+      statusTextDark = isDark
+          ? const Color(0xFFFCD34D)
+          : const Color(0xFF92400E);
+      statusIcon = Icons.bolt_rounded;
+    } else {
+      statusColor = AppTheme.incomeColor;
+      statusBg = isDark ? const Color(0xFF0E2924) : const Color(0xFFECFDF5);
+      statusBorder = isDark ? const Color(0xFF065F46) : const Color(0xFFA7F3D0);
+      statusTextDark = isDark
+          ? const Color(0xFF6EE7B7)
+          : const Color(0xFF065F46);
+      statusIcon = Icons.verified_rounded;
+    }
+
+    final categories = TransactionProvider.categoryColors.entries
+        .where((e) => e.key != 'Uang Saku')
+        .toList();
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+      key: key,
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 108),
       children: [
         // Top Bar
         Row(
           children: [
             CircleAvatar(
-              radius: 22,
+              radius: 21,
               backgroundColor: seedColor.withAlpha(35),
               child: Text(
-                'A',
+                initial,
                 style: TextStyle(
                   fontWeight: FontWeight.w700,
                   color: Theme.of(context).colorScheme.primary,
                 ),
               ),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Halo, Anak Kos!',
+                    'Halo, $displayName!',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 17,
+                      fontSize: 16,
                       fontWeight: FontWeight.w700,
                       color: primaryText,
                     ),
                   ),
                   Text(
                     'KosKu • Atur uang saku lebih tenang',
-                    style: TextStyle(fontSize: 12, color: mutedText),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11.5, color: mutedText),
                   ),
                 ],
               ),
             ),
             IconButton(
               tooltip: 'Ubah Tema',
+              visualDensity: VisualDensity.compact,
               onPressed: () => _openThemeSheet(context),
-              icon: Icon(Icons.palette_outlined, color: primaryText),
+              icon: Icon(Icons.palette_outlined, color: primaryText, size: 22),
             ),
             IconButton(
               tooltip: 'Terang / Gelap',
+              visualDensity: VisualDensity.compact,
               onPressed: () => themeProvider.setThemeMode(
                 isDark ? ThemeMode.light : ThemeMode.dark,
               ),
               icon: Icon(
                 isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
                 color: primaryText,
+                size: 22,
+              ),
+            ),
+            IconButton(
+              tooltip: 'Keluar',
+              visualDensity: VisualDensity.compact,
+              onPressed: () => _confirmLogout(context),
+              icon: Icon(
+                Icons.logout_rounded,
+                color: Theme.of(context).colorScheme.error,
+                size: 21,
               ),
             ),
           ],
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 16),
 
-        // Hero Saldo Card
+        // Hero Saldo Card dengan angka count-up
         Container(
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
             gradient: LinearGradient(
-              colors: [
-                seedColor,
-                Color.lerp(seedColor, Colors.black, 0.25)!,
-              ],
+              colors: [seedColor, Color.lerp(seedColor, Colors.black, 0.25)!],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),
@@ -471,12 +434,17 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
               const SizedBox(height: 6),
-              Text(
-                _formatRupiah(balance),
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 30,
-                  fontWeight: FontWeight.w700,
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: _buildAnimatedRupiah(
+                  value: balance,
+                  showNegativeSign: true,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 30,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
               const SizedBox(height: 16),
@@ -486,7 +454,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     child: _buildHeroPill(
                       icon: Icons.arrow_upward_rounded,
                       label: 'Pemasukan',
-                      value: _formatRupiah(_totalIncome),
+                      value: totalIncome,
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -494,7 +462,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     child: _buildHeroPill(
                       icon: Icons.arrow_downward_rounded,
                       label: 'Pengeluaran',
-                      value: _formatRupiah(_totalExpense),
+                      value: totalExpense,
                     ),
                   ),
                 ],
@@ -504,15 +472,13 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         const SizedBox(height: 16),
 
-        // Mode Tanggal Tua Card
+        // Kartu Mode Tanggal Tua (otomatis berubah sesuai persentase budget)
         Container(
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF2B2110) : const Color(0xFFFFFBEB),
+            color: statusBg,
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: isDark ? const Color(0xFF78350F) : const Color(0xFFFDE68A),
-            ),
+            border: Border.all(color: statusBorder),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -527,24 +493,20 @@ class _HomeScreenState extends State<HomeScreen> {
                       vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: AppTheme.warningColor.withAlpha(45),
+                      color: statusColor.withAlpha(42),
                       borderRadius: BorderRadius.circular(99),
                     ),
-                    child: const Row(
+                    child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          Icons.bolt_rounded,
-                          size: 15,
-                          color: Color(0xFFD97706),
-                        ),
-                        SizedBox(width: 4),
+                        Icon(statusIcon, size: 15, color: statusColor),
+                        const SizedBox(width: 4),
                         Text(
-                          'Mode Siaga',
+                          txProvider.budgetStatus,
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
-                            color: Color(0xFFD97706),
+                            color: statusColor,
                           ),
                         ),
                       ],
@@ -556,17 +518,15 @@ class _HomeScreenState extends State<HomeScreen> {
                       vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: isDark ? const Color(0xFF3F3014) : Colors.white,
+                      color: isDark ? Colors.black26 : Colors.white,
                       borderRadius: BorderRadius.circular(99),
                     ),
                     child: Text(
-                      '$_daysUntilAllowance Hari Lagi Kiriman',
+                      '$daysUntilPayday Hari Lagi Kiriman',
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
-                        color: isDark
-                            ? const Color(0xFFFCD34D)
-                            : const Color(0xFF92400E),
+                        color: statusTextDark,
                       ),
                     ),
                   ),
@@ -575,37 +535,36 @@ class _HomeScreenState extends State<HomeScreen> {
               const SizedBox(height: 12),
               Text(
                 'Batas Aman Hari Ini',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: isDark
-                      ? const Color(0xFFFDE68A)
-                      : const Color(0xFF92400E),
-                ),
+                style: TextStyle(fontSize: 12, color: statusTextDark),
               ),
               const SizedBox(height: 2),
-              Text(
-                '${_formatRupiah(safeDaily)} / hari',
+              _buildAnimatedRupiah(
+                value: safeDaily,
+                suffix: ' / hari',
                 style: TextStyle(
                   fontSize: 22,
                   fontWeight: FontWeight.w700,
-                  color: isDark
-                      ? const Color(0xFFFEF3C7)
-                      : const Color(0xFF78350F),
+                  color: isDark ? Colors.white : statusTextDark,
                 ),
               ),
               const SizedBox(height: 12),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(99),
-                child: LinearProgressIndicator(
-                  value: usedRatio,
-                  minHeight: 8,
-                  backgroundColor: isDark
-                      ? const Color(0xFF451A03)
-                      : const Color(0xFFFEF3C7),
-                  valueColor: const AlwaysStoppedAnimation<Color>(
-                    AppTheme.warningColor,
-                  ),
-                ),
+              TweenAnimationBuilder<double>(
+                tween: Tween<double>(begin: 0, end: usedRatio),
+                duration: const Duration(milliseconds: 950),
+                curve: Curves.easeOutCubic,
+                builder: (context, animatedRatio, _) {
+                  return ClipRRect(
+                    borderRadius: BorderRadius.circular(99),
+                    child: LinearProgressIndicator(
+                      value: animatedRatio,
+                      minHeight: 8,
+                      backgroundColor: isDark
+                          ? Colors.white12
+                          : statusColor.withAlpha(35),
+                      valueColor: AlwaysStoppedAnimation<Color>(statusColor),
+                    ),
+                  );
+                },
               ),
               const SizedBox(height: 8),
               Row(
@@ -616,18 +575,14 @@ class _HomeScreenState extends State<HomeScreen> {
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
-                      color: isDark
-                          ? const Color(0xFFFCD34D)
-                          : const Color(0xFFB45309),
+                      color: statusTextDark,
                     ),
                   ),
-                  Text(
-                    'Tahan dulu jajan kopi!',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: isDark
-                          ? const Color(0xFFFDE68A)
-                          : const Color(0xFF92400E),
+                  Flexible(
+                    child: Text(
+                      txProvider.budgetTip,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11, color: statusTextDark),
                     ),
                   ),
                 ],
@@ -637,7 +592,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         const SizedBox(height: 18),
 
-        // Quick Categories
+        // Quick Categories (klik untuk langsung filter di tab Transaksi)
         SizedBox(
           height: 38,
           child: ListView.separated(
@@ -645,35 +600,44 @@ class _HomeScreenState extends State<HomeScreen> {
             itemCount: categories.length,
             separatorBuilder: (_, __) => const SizedBox(width: 8),
             itemBuilder: (context, index) {
-              final (name, color) = categories[index];
-              return Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                decoration: BoxDecoration(
-                  color: cardColor,
-                  borderRadius: BorderRadius.circular(99),
-                  border: Border.all(color: borderColor),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(
-                        color: color,
-                        shape: BoxShape.circle,
+              final entry = categories[index];
+              final name = entry.key;
+              final color = _parseHexColor(entry.value);
+              return InkWell(
+                borderRadius: BorderRadius.circular(99),
+                onTap: () {
+                  txProvider.setSelectedCategory(name);
+                  setState(() => _selectedIndex = 1);
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  decoration: BoxDecoration(
+                    color: cardColor,
+                    borderRadius: BorderRadius.circular(99),
+                    border: Border.all(color: borderColor),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: color,
+                          shape: BoxShape.circle,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      name,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: primaryText,
+                      const SizedBox(width: 6),
+                      Text(
+                        name,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: primaryText,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               );
             },
@@ -694,79 +658,135 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
             TextButton(
-              onPressed: () => setState(() => _selectedIndex = 1),
+              onPressed: () {
+                txProvider.setSelectedCategory('Semua');
+                setState(() => _selectedIndex = 1);
+              },
               child: const Text('Lihat Semua'),
             ),
           ],
         ),
         const SizedBox(height: 4),
 
-        // List Transaksi
-        ..._recentTransactions.map((tx) {
-          final isIncome = tx.amount >= 0;
-          return Container(
-            margin: const EdgeInsets.only(bottom: 10),
-            padding: const EdgeInsets.all(14),
+        // Kondisi loading / data kosong / list transaksi
+        if (txProvider.isLoading)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 28),
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else if (recentTransactions.isEmpty)
+          Container(
+            padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 20),
             decoration: BoxDecoration(
               color: cardColor,
               borderRadius: BorderRadius.circular(18),
               border: Border.all(color: borderColor),
             ),
-            child: Row(
+            child: Column(
               children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: tx.color.withAlpha(32),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Icon(tx.icon, color: tx.color, size: 22),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        tx.title,
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: primaryText,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${tx.category} • ${tx.date}',
-                        style: TextStyle(fontSize: 12, color: mutedText),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
+                Icon(Icons.inbox_outlined, size: 42, color: mutedText),
+                const SizedBox(height: 8),
                 Text(
-                  '${isIncome ? '+' : '-'}${_formatRupiah(tx.amount)}',
+                  'Belum ada transaksi tercatat',
                   style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: isIncome
-                        ? AppTheme.incomeColor
-                        : AppTheme.expenseColor,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: primaryText,
                   ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Tekan tombol + untuk mulai mencatat pengeluaran atau pemasukan pertamamu.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12, color: mutedText),
                 ),
               ],
             ),
-          );
-        }),
+          )
+        else
+          ...recentTransactions.map(
+            (tx) => _buildTransactionCard(
+              tx: tx,
+              cardColor: cardColor,
+              borderColor: borderColor,
+              primaryText: primaryText,
+              mutedText: mutedText,
+            ),
+          ),
       ],
+    );
+  }
+
+  Widget _buildTransactionCard({
+    required TransactionModel tx,
+    required Color cardColor,
+    required Color borderColor,
+    required Color primaryText,
+    required Color mutedText,
+  }) {
+    final isIncome = tx.isIncome;
+    final color = _parseHexColor(tx.colorHex);
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: cardColor,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: borderColor),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: color.withAlpha(32),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Icon(_iconForCategory(tx.category), color: color, size: 22),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  tx.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: primaryText,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${tx.category} • ${_formatShortDate(tx.date)}',
+                  style: TextStyle(fontSize: 12, color: mutedText),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            '${isIncome ? '+' : '-'}${_formatRupiah(tx.amount)}',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: isIncome ? AppTheme.incomeColor : AppTheme.expenseColor,
+            ),
+          ),
+        ],
+      ),
     );
   }
 
   Widget _buildHeroPill({
     required IconData icon,
     required String label,
-    required String value,
+    required int value,
   }) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -789,8 +809,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 FittedBox(
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerLeft,
-                  child: Text(
-                    value,
+                  child: _buildAnimatedRupiah(
+                    value: value,
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 12,
@@ -807,12 +827,19 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildPlaceholderTab({
+    Key? key,
     required int tabIndex,
     required Color primaryText,
     required Color mutedText,
   }) {
-    final labels = ['', 'Riwayat Transaksi', 'Pengaturan Budget', 'Profil & Tentang'];
+    final labels = [
+      '',
+      'Riwayat Transaksi',
+      'Pengaturan Budget',
+      'Profil & Tentang',
+    ];
     return Center(
+      key: key,
       child: Padding(
         padding: const EdgeInsets.all(24),
         child: Column(
@@ -838,27 +865,23 @@ class _HomeScreenState extends State<HomeScreen> {
               textAlign: TextAlign.center,
               style: TextStyle(color: mutedText),
             ),
+            if (tabIndex == 3) ...[
+              const SizedBox(height: 20),
+              OutlinedButton.icon(
+                onPressed: () => _confirmLogout(context),
+                icon: Icon(
+                  Icons.logout_rounded,
+                  color: Theme.of(context).colorScheme.error,
+                ),
+                label: Text(
+                  'Keluar Akun',
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
+            ],
           ],
         ),
       ),
     );
   }
-}
-
-class _DummyTransaction {
-  final String title;
-  final String category;
-  final String date;
-  final int amount;
-  final IconData icon;
-  final Color color;
-
-  const _DummyTransaction({
-    required this.title,
-    required this.category,
-    required this.date,
-    required this.amount,
-    required this.icon,
-    required this.color,
-  });
 }

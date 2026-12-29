@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:kosku_app/core/theme/app_theme.dart';
+import 'package:kosku_app/providers/auth_provider.dart';
 import 'package:kosku_app/providers/theme_provider.dart';
-import 'package:kosku_app/views/screens/home_screen.dart';
+import 'package:kosku_app/providers/transaction_provider.dart';
+import 'package:kosku_app/views/screens/splash_screen.dart';
 import 'package:provider/provider.dart';
 
 Future<void> main() async {
@@ -12,9 +14,16 @@ Future<void> main() async {
   final themeProvider = ThemeProvider();
   await themeProvider.loadTheme();
 
+  final authProvider = AuthProvider();
+  await authProvider.loadSession();
+
   runApp(
-    ChangeNotifierProvider.value(
-      value: themeProvider,
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider.value(value: themeProvider),
+        ChangeNotifierProvider.value(value: authProvider),
+        ChangeNotifierProvider(create: (_) => TransactionProvider()),
+      ],
       child: const KosKuApp(),
     ),
   );
@@ -33,7 +42,8 @@ class KosKuApp extends StatelessWidget {
       themeMode: themeProvider.themeMode,
       theme: AppTheme.light(themeProvider.seedColor),
       darkTheme: AppTheme.dark(themeProvider.seedColor),
-      home: const HomeScreen(),
+      // Setelah LoginScreen selesai, ganti jadi pengecekan authProvider.isLoggedIn
+      home: const SplashScreen(),
     );
   }
 }
