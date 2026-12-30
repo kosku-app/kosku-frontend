@@ -1,6 +1,6 @@
 {
-    "name": "kosku_app",
-    "short_name": "kosku_app",
+    "name": "Budgetin",
+    "short_name": "Budgetin",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",

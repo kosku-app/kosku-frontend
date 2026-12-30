@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:kosku_app/providers/auth_provider.dart';
 import 'package:kosku_app/views/screens/home_screen.dart';
@@ -137,39 +138,35 @@ class _LoginScreenState extends State<LoginScreen>
         transitionDuration: const Duration(milliseconds: 520),
         pageBuilder: (_, __, ___) => const HomeScreen(),
         transitionsBuilder: (_, animation, __, child) {
-          final curtainSlide = Tween<Offset>(
-            begin: Offset.zero,
-            end: const Offset(0, -1),
-          ).animate(
-            CurvedAnimation(
-              parent: animation,
-              curve: Curves.easeInOutCubic,
-            ),
-          );
+          final curtainSlide =
+              Tween<Offset>(
+                begin: Offset.zero,
+                end: const Offset(0, -1),
+              ).animate(
+                CurvedAnimation(
+                  parent: animation,
+                  curve: Curves.easeInOutCubic,
+                ),
+              );
 
           final homeFade = CurvedAnimation(
             parent: animation,
             curve: const Interval(0.0, 0.55, curve: Curves.easeOut),
           );
 
-          final homeSlide = Tween<Offset>(
-            begin: const Offset(0, 0.05),
-            end: Offset.zero,
-          ).animate(
-            CurvedAnimation(
-              parent: animation,
-              curve: Curves.easeOutCubic,
-            ),
-          );
+          final homeSlide =
+              Tween<Offset>(
+                begin: const Offset(0, 0.05),
+                end: Offset.zero,
+              ).animate(
+                CurvedAnimation(parent: animation, curve: Curves.easeOutCubic),
+              );
 
           return Stack(
             children: [
               FadeTransition(
                 opacity: homeFade,
-                child: SlideTransition(
-                  position: homeSlide,
-                  child: child,
-                ),
+                child: SlideTransition(position: homeSlide, child: child),
               ),
               IgnorePointer(
                 child: SlideTransition(
@@ -233,7 +230,7 @@ class _LoginScreenState extends State<LoginScreen>
             ),
             const SizedBox(width: 12),
             Text(
-              'KosKu',
+              'Budgetin',
               style: theme.textTheme.headlineMedium?.copyWith(
                 color: Colors.white,
                 fontWeight: FontWeight.w800,
@@ -309,7 +306,12 @@ class _LoginScreenState extends State<LoginScreen>
                         endColor: headerEnd,
                       ),
                       child: Padding(
-                        padding: EdgeInsets.fromLTRB(28, topPadding + 28, 28, 0),
+                        padding: EdgeInsets.fromLTRB(
+                          28,
+                          topPadding + 28,
+                          28,
+                          0,
+                        ),
                         child: _buildHeaderContent(theme),
                       ),
                     ),
@@ -322,7 +324,8 @@ class _LoginScreenState extends State<LoginScreen>
                   child: AnimatedBuilder(
                     animation: _shakeController,
                     builder: (context, child) {
-                      final dx = math.sin(_shakeController.value * math.pi * 4) *
+                      final dx =
+                          math.sin(_shakeController.value * math.pi * 4) *
                           10 *
                           (1 - _shakeController.value);
                       return Transform.translate(
@@ -374,10 +377,10 @@ class _LoginScreenState extends State<LoginScreen>
                                             _errorMessage!,
                                             style: theme.textTheme.bodySmall
                                                 ?.copyWith(
-                                              color:
-                                                  colorScheme.onErrorContainer,
-                                              fontWeight: FontWeight.w600,
-                                            ),
+                                                  color: colorScheme
+                                                      .onErrorContainer,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
                                           ),
                                         ),
                                       ],
@@ -538,8 +541,9 @@ class _LoginScreenState extends State<LoginScreen>
                             end: 0.94,
                             child: LayoutBuilder(
                               builder: (context, constraints) {
-                                final targetWidth =
-                                    isBusy ? 96.0 : constraints.maxWidth;
+                                final targetWidth = isBusy
+                                    ? 96.0
+                                    : constraints.maxWidth;
                                 final targetRadius = isBusy ? 28.0 : 16.0;
 
                                 return Center(
@@ -548,11 +552,13 @@ class _LoginScreenState extends State<LoginScreen>
                                     child: InkWell(
                                       key: _loginButtonKey,
                                       onTap: _handleLogin,
-                                      borderRadius:
-                                          BorderRadius.circular(targetRadius),
+                                      borderRadius: BorderRadius.circular(
+                                        targetRadius,
+                                      ),
                                       child: AnimatedContainer(
-                                        duration:
-                                            const Duration(milliseconds: 300),
+                                        duration: const Duration(
+                                          milliseconds: 300,
+                                        ),
                                         curve: Curves.easeInOutCubic,
                                         width: targetWidth,
                                         height: 54,
@@ -572,8 +578,9 @@ class _LoginScreenState extends State<LoginScreen>
                                           ],
                                         ),
                                         child: AnimatedSwitcher(
-                                          duration:
-                                              const Duration(milliseconds: 200),
+                                          duration: const Duration(
+                                            milliseconds: 200,
+                                          ),
                                           child: isBusy
                                               ? const _BouncingDotsLoader(
                                                   key: ValueKey('loading'),
@@ -609,15 +616,17 @@ class _LoginScreenState extends State<LoginScreen>
                                   vertical: 8,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: colorScheme.onSurface
-                                      .withValues(alpha: 0.05),
+                                  color: colorScheme.onSurface.withValues(
+                                    alpha: 0.05,
+                                  ),
                                   borderRadius: BorderRadius.circular(99),
                                 ),
                                 child: Text(
-                                  'Akun demo: kosku / kosku123',
+                                  'Akun demo: budgetin / budgetin123',
                                   style: theme.textTheme.bodySmall?.copyWith(
-                                    color: colorScheme.onSurface
-                                        .withValues(alpha: 0.65),
+                                    color: colorScheme.onSurface.withValues(
+                                      alpha: 0.65,
+                                    ),
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
@@ -650,12 +659,19 @@ class _LoginScreenState extends State<LoginScreen>
                       child: Align(
                         alignment: Alignment.topLeft,
                         child: Padding(
-                          padding:
-                              EdgeInsets.fromLTRB(28, topPadding + 28, 28, 0),
+                          padding: EdgeInsets.fromLTRB(
+                            28,
+                            topPadding + 28,
+                            28,
+                            0,
+                          ),
                           child: Opacity(
                             opacity: headerTextAnim.value,
                             child: Transform.translate(
-                              offset: Offset(0, 18 * (1 - headerTextAnim.value)),
+                              offset: Offset(
+                                0,
+                                18 * (1 - headerTextAnim.value),
+                              ),
                               child: _buildHeaderContent(theme),
                             ),
                           ),
@@ -674,8 +690,9 @@ class _LoginScreenState extends State<LoginScreen>
                 child: AnimatedBuilder(
                   animation: _revealController,
                   builder: (context, _) {
-                    final curved =
-                        Curves.easeInOutCubic.transform(_revealController.value);
+                    final curved = Curves.easeInOutCubic.transform(
+                      _revealController.value,
+                    );
                     final radius = 27 + (_revealMaxRadius - 27) * curved;
 
                     return CustomPaint(

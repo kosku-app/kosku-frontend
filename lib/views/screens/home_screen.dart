@@ -6,7 +6,9 @@ import 'package:kosku_app/models/transaction_model.dart';
 import 'package:kosku_app/providers/auth_provider.dart';
 import 'package:kosku_app/providers/theme_provider.dart';
 import 'package:kosku_app/providers/transaction_provider.dart';
+import 'package:kosku_app/views/screens/budget_screen.dart';
 import 'package:kosku_app/views/screens/login_screen.dart';
+import 'package:kosku_app/views/screens/profile_screen.dart';
 import 'package:kosku_app/views/screens/transaction_form_screen.dart';
 import 'package:kosku_app/views/screens/transaction_list_screen.dart';
 import 'package:kosku_app/views/widgets/theme_sheet.dart';
@@ -57,6 +59,8 @@ class _HomeScreenState extends State<HomeScreen> {
         return Icons.print_rounded;
       case 'hiburan':
         return Icons.movie_outlined;
+      case 'lainnya':
+        return Icons.more_horiz_rounded;
       case 'uang saku':
       case 'pemasukan':
         return Icons.payments_rounded;
@@ -83,7 +87,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ),
           content: const Text(
-            'Sesi login kamu akan dihapus. Kamu perlu masuk kembali untuk mengakses KosKu.',
+            'Sesi login kamu akan dihapus. Kamu perlu masuk kembali untuk mengakses Budgetin.',
           ),
           actions: [
             TextButton(
@@ -201,30 +205,31 @@ class _HomeScreenState extends State<HomeScreen> {
                 )
               : _selectedIndex == 1
               ? const TransactionListScreen(key: ValueKey('tab_transactions'))
-              : _buildPlaceholderTab(
-                  key: ValueKey('tab_$_selectedIndex'),
-                  tabIndex: _selectedIndex,
-                  primaryText: primaryText,
-                  mutedText: mutedText,
+              : _selectedIndex == 2
+              ? const BudgetScreen(key: ValueKey('tab_budget'))
+              : const ProfileScreen(key: ValueKey('tab_profile')),
+        ),
+      ),
+      floatingActionButton: _selectedIndex <= 1
+          ? Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: FloatingActionButton(
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const TransactionFormScreen(),
+                    ),
+                  );
+                },
+                backgroundColor: seedColor,
+                foregroundColor: navIconColor,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
                 ),
-        ),
-      ),
-      floatingActionButton: Padding(
-        padding: const EdgeInsets.only(bottom: 10),
-        child: FloatingActionButton(
-          onPressed: () {
-            Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const TransactionFormScreen()),
-            );
-          },
-          backgroundColor: seedColor,
-          foregroundColor: navIconColor,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: const Icon(Icons.add_rounded, size: 28),
-        ),
-      ),
+                child: const Icon(Icons.add_rounded, size: 28),
+              ),
+            )
+          : null,
       bottomNavigationBar: CurvedNavigationBar(
         index: _selectedIndex,
         height: 60, // batas maksimal bawaan package ini 75
@@ -364,7 +369,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                   Text(
-                    'KosKu • Atur uang saku lebih tenang',
+                    'Budgetin • Atur uang saku lebih tenang',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 11.5, color: mutedText),
@@ -822,65 +827,6 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildPlaceholderTab({
-    Key? key,
-    required int tabIndex,
-    required Color primaryText,
-    required Color mutedText,
-  }) {
-    final labels = [
-      '',
-      'Riwayat Transaksi',
-      'Pengaturan Budget',
-      'Profil & Tentang',
-    ];
-    return Center(
-      key: key,
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.construction_rounded,
-              size: 48,
-              color: Theme.of(context).colorScheme.primary,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              labels[tabIndex],
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                color: primaryText,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Halaman ini akan kita isi di langkah selanjutnya.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: mutedText),
-            ),
-            if (tabIndex == 3) ...[
-              const SizedBox(height: 20),
-              OutlinedButton.icon(
-                onPressed: () => _confirmLogout(context),
-                icon: Icon(
-                  Icons.logout_rounded,
-                  color: Theme.of(context).colorScheme.error,
-                ),
-                label: Text(
-                  'Keluar Akun',
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ),
-            ],
-          ],
-        ),
       ),
     );
   }

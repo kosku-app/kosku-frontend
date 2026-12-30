@@ -1,6 +1,6 @@
 <div align="center">
 
-# 💰 KosKu
+# 💰 Budgetin
 
 **Atur uang kos, tanpa ribet. ✨**
 
@@ -16,7 +16,7 @@
 
 ## 📌 Tentang Aplikasi
 
-**KosKu** lahir dari kebiasaan anak kos yang sering merasa uang kiriman cepat habis tanpa sadar karena pemasukan dan pengeluaran harian tidak tercatat dengan rapi. Lewat tampilan yang sederhana dan informatif, aplikasi ini membantu pengguna memantau arus uang saku sehari-hari sekaligus menjaga anggaran agar tetap aman sampai tanggal kiriman berikutnya.
+**Budgetin** lahir dari kebiasaan anak kos yang sering merasa uang kiriman cepat habis tanpa sadar karena pemasukan dan pengeluaran harian tidak tercatat dengan rapi. Lewat tampilan yang sederhana dan informatif, aplikasi ini membantu pengguna memantau arus uang saku sehari-hari sekaligus menjaga anggaran agar tetap aman sampai tanggal kiriman berikutnya.
 
 ### 🎯 Tujuan
 - Membantu mencatat setiap pemasukan dan pengeluaran harian dengan cepat dan praktis.

@@ -39,7 +39,7 @@ class AuthProvider extends ChangeNotifier {
       final cleanUser = username.trim().toLowerCase();
       final cleanPass = password.trim();
 
-      if (cleanUser == 'kosku' && cleanPass == 'kosku123') {
+      if (cleanUser == 'budgetin' && cleanPass == 'budgetin123') {
         _isLoggedIn = true;
         _username = cleanUser;
         _displayName = 'Anak Kos';
@@ -52,7 +52,7 @@ class AuthProvider extends ChangeNotifier {
         return null;
       }
 
-      return 'Username atau password salah. Gunakan kosku / kosku123.';
+      return 'Username atau password salah. Gunakan budgetin / budgetin123.';
     } catch (_) {
       return 'Server tidak dapat dihubungi. Periksa koneksi internet kamu.';
     } finally {
