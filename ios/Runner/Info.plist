@@ -8,6 +8,10 @@
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
 	<string>Kosku App</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Izinkan Budgetin memilih foto profil dari galeri Anda.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Izinkan Budgetin mengambil foto untuk digunakan sebagai foto profil.</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

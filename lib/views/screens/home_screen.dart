@@ -11,7 +11,9 @@ import 'package:kosku_app/views/screens/login_screen.dart';
 import 'package:kosku_app/views/screens/profile_screen.dart';
 import 'package:kosku_app/views/screens/transaction_form_screen.dart';
 import 'package:kosku_app/views/screens/transaction_list_screen.dart';
+import 'package:kosku_app/views/widgets/edit_profile_sheet.dart';
 import 'package:kosku_app/views/widgets/theme_sheet.dart';
+import 'package:kosku_app/views/widgets/user_avatar.dart';
 import 'package:provider/provider.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -287,7 +289,6 @@ class _HomeScreenState extends State<HomeScreen> {
     final displayName = authProvider.displayName.trim().isEmpty
         ? 'Anak Kos'
         : authProvider.displayName.trim();
-    final initial = displayName[0].toUpperCase();
 
     final balance = txProvider.balance;
     final totalIncome = txProvider.totalIncome;
@@ -342,39 +343,55 @@ class _HomeScreenState extends State<HomeScreen> {
         // Top Bar
         Row(
           children: [
-            CircleAvatar(
-              radius: 21,
-              backgroundColor: seedColor.withAlpha(35),
-              child: Text(
-                initial,
-                style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Halo, $displayName!',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: primaryText,
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(28),
+                  onTap: () => showEditProfileSheet(context),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 2,
+                      vertical: 4,
+                    ),
+                    child: Row(
+                      children: [
+                        UserAvatar(
+                          displayName: displayName,
+                          avatarPath: authProvider.avatarPath,
+                          radius: 21,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Halo, $displayName!',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                  color: primaryText,
+                                ),
+                              ),
+                              Text(
+                                'Budgetin • Atur uang saku lebih tenang',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: mutedText,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  Text(
-                    'Budgetin • Atur uang saku lebih tenang',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11.5, color: mutedText),
-                  ),
-                ],
+                ),
               ),
             ),
             IconButton(
