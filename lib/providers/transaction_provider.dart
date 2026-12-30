@@ -10,6 +10,7 @@ class TransactionProvider extends ChangeNotifier {
     'Print': '#F59E0B',
     'Hiburan': '#EC4899',
     'Uang Saku': '#10B981',
+    'Lainnya': '#64748B',
   };
 
   // Data awal sementara di memori (nanti diganti GET dari MockAPI via dio)

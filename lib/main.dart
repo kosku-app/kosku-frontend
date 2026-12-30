@@ -24,20 +24,20 @@ Future<void> main() async {
         ChangeNotifierProvider.value(value: authProvider),
         ChangeNotifierProvider(create: (_) => TransactionProvider()),
       ],
-      child: const KosKuApp(),
+      child: const BudgetinApp(),
     ),
   );
 }
 
-class KosKuApp extends StatelessWidget {
-  const KosKuApp({super.key});
+class BudgetinApp extends StatelessWidget {
+  const BudgetinApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     final themeProvider = context.watch<ThemeProvider>();
 
     return MaterialApp(
-      title: 'KosKu',
+      title: 'Budgetin',
       debugShowCheckedModeBanner: false,
       themeMode: themeProvider.themeMode,
       theme: AppTheme.light(themeProvider.seedColor),

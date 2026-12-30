@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:kosku_app/providers/auth_provider.dart';
 import 'package:kosku_app/views/screens/home_screen.dart';
@@ -23,7 +24,7 @@ class _SplashScreenState extends State<SplashScreen>
   late final Animation<Offset> _taglineSlide;
   late final Animation<double> _progress;
 
-  static const String _appName = 'KosKu';
+  static const String _appName = 'Budgetin';
 
   @override
   void initState() {
@@ -59,15 +60,13 @@ class _SplashScreenState extends State<SplashScreen>
       curve: const Interval(0.55, 0.80, curve: Curves.easeOut),
     );
 
-    _taglineSlide = Tween<Offset>(
-      begin: const Offset(0, 0.35),
-      end: Offset.zero,
-    ).animate(
-      CurvedAnimation(
-        parent: _mainController,
-        curve: const Interval(0.55, 0.82, curve: Curves.easeOutCubic),
-      ),
-    );
+    _taglineSlide =
+        Tween<Offset>(begin: const Offset(0, 0.35), end: Offset.zero).animate(
+          CurvedAnimation(
+            parent: _mainController,
+            curve: const Interval(0.55, 0.82, curve: Curves.easeOutCubic),
+          ),
+        );
 
     _progress = CurvedAnimation(
       parent: _mainController,
@@ -87,10 +86,10 @@ class _SplashScreenState extends State<SplashScreen>
     await Future.delayed(const Duration(milliseconds: 250));
     if (!mounted) return;
 
-    
-final isLoggedIn = context.read<AuthProvider>().isLoggedIn;
-final Widget nextPage =
-    isLoggedIn ? const HomeScreen() : const LoginScreen();
+    final isLoggedIn = context.read<AuthProvider>().isLoggedIn;
+    final Widget nextPage = isLoggedIn
+        ? const HomeScreen()
+        : const LoginScreen();
 
     Navigator.of(context).pushReplacement(
       PageRouteBuilder(
@@ -98,10 +97,7 @@ final Widget nextPage =
         pageBuilder: (_, __, ___) => nextPage,
         transitionsBuilder: (_, animation, __, child) {
           return FadeTransition(
-            opacity: CurvedAnimation(
-              parent: animation,
-              curve: Curves.easeOut,
-            ),
+            opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
             child: child,
           );
         },
@@ -138,7 +134,10 @@ final Widget nextPage =
               children: [
                 // Logo dompet bergerak (flip 3D + goyang + koin Rp memantul)
                 AnimatedBuilder(
-                  animation: Listenable.merge([_mainController, _floatController]),
+                  animation: Listenable.merge([
+                    _mainController,
+                    _floatController,
+                  ]),
                   builder: (context, _) {
                     final floatOffset =
                         math.sin(_floatController.value * math.pi) * 6;
@@ -155,8 +154,9 @@ final Widget nextPage =
                           ..rotateZ(gentleTilt),
                         child: _AnimatedWalletBadge(
                           primaryColor: colorScheme.primary,
-                          surfaceColor:
-                              isDark ? colorScheme.surfaceContainerHigh : Colors.white,
+                          surfaceColor: isDark
+                              ? colorScheme.surfaceContainerHigh
+                              : Colors.white,
                           coinBob: floatOffset,
                         ),
                       ),
@@ -165,7 +165,7 @@ final Widget nextPage =
                 ),
                 const SizedBox(height: 28),
 
-                // Judul "KosKu" muncul huruf demi huruf (staggered)
+                // Judul "Budgetin" muncul huruf demi huruf (staggered)
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: List.generate(_appName.length, (index) {
