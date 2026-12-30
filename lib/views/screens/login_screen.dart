@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:kosku_app/providers/auth_provider.dart';
 import 'package:kosku_app/views/screens/home_screen.dart';
+import 'package:kosku_app/views/screens/register_screen.dart';
 import 'package:provider/provider.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -32,6 +33,34 @@ class _LoginScreenState extends State<LoginScreen>
 
   Offset _revealOrigin = Offset.zero;
   double _revealMaxRadius = 0;
+
+  Future<void> _openRegister() async {
+    if (context.read<AuthProvider>().isLoading || _isRevealing) return;
+
+    final username = await Navigator.of(context)
+        .push<String>(buildRegisterRoute());
+    if (!mounted || username == null) return;
+
+    setState(() {
+      _usernameController.text = username;
+      _passwordController.clear();
+      _errorMessage = null;
+    });
+
+    final colorScheme = Theme.of(context).colorScheme;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: colorScheme.primary,
+          content: Text(
+            'Akun "$username" berhasil dibuat. Silakan masuk.',
+            style: TextStyle(color: colorScheme.onPrimary),
+          ),
+        ),
+      );
+  }
 
   @override
   void initState() {
@@ -136,8 +165,8 @@ class _LoginScreenState extends State<LoginScreen>
     Navigator.of(context).pushReplacement(
       PageRouteBuilder(
         transitionDuration: const Duration(milliseconds: 520),
-        pageBuilder: (_, __, ___) => const HomeScreen(),
-        transitionsBuilder: (_, animation, __, child) {
+        pageBuilder: (_, _, _) => const HomeScreen(),
+        transitionsBuilder: (_, animation, _, child) {
           final curtainSlide =
               Tween<Offset>(
                 begin: Offset.zero,
@@ -209,7 +238,7 @@ class _LoginScreenState extends State<LoginScreen>
     );
   }
 
-  Widget _buildHeaderContent(ThemeData theme) {
+  Widget _buildHeaderContent(ThemeData theme, ColorScheme colorScheme) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -219,12 +248,12 @@ class _LoginScreenState extends State<LoginScreen>
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.2),
+                color: colorScheme.onPrimary.withValues(alpha: 0.2),
                 borderRadius: BorderRadius.circular(14),
               ),
-              child: const Icon(
+              child: Icon(
                 Icons.account_balance_wallet_rounded,
-                color: Colors.white,
+                color: colorScheme.onPrimary,
                 size: 26,
               ),
             ),
@@ -232,7 +261,7 @@ class _LoginScreenState extends State<LoginScreen>
             Text(
               'Budgetin',
               style: theme.textTheme.headlineMedium?.copyWith(
-                color: Colors.white,
+                color: colorScheme.onPrimary,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 0.6,
               ),
@@ -243,7 +272,7 @@ class _LoginScreenState extends State<LoginScreen>
         Text(
           'Selamat datang kembali!\nMasuk untuk mencatat keuangan kosmu.',
           style: theme.textTheme.bodyMedium?.copyWith(
-            color: Colors.white.withValues(alpha: 0.92),
+            color: colorScheme.onPrimary.withValues(alpha: 0.92),
             height: 1.4,
           ),
         ),
@@ -312,7 +341,7 @@ class _LoginScreenState extends State<LoginScreen>
                           28,
                           0,
                         ),
-                        child: _buildHeaderContent(theme),
+                        child: _buildHeaderContent(theme, colorScheme),
                       ),
                     ),
                   ),
@@ -582,14 +611,16 @@ class _LoginScreenState extends State<LoginScreen>
                                             milliseconds: 200,
                                           ),
                                           child: isBusy
-                                              ? const _BouncingDotsLoader(
+                                              ? _BouncingDotsLoader(
+                                                  color: colorScheme.onPrimary,
                                                   key: ValueKey('loading'),
                                                 )
-                                              : const Text(
+                                              : Text(
                                                   'Masuk',
                                                   key: ValueKey('label'),
                                                   style: TextStyle(
-                                                    color: Colors.white,
+                                                    color:
+                                                        colorScheme.onPrimary,
                                                     fontSize: 16,
                                                     fontWeight: FontWeight.w700,
                                                     letterSpacing: 0.3,
@@ -604,6 +635,46 @@ class _LoginScreenState extends State<LoginScreen>
                             ),
                           ),
                           const SizedBox(height: 22),
+
+                          _staggerItem(
+                            start: 0.68,
+                            end: 0.98,
+                            child: Center(
+                              child: Wrap(
+                                alignment: WrapAlignment.center,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Text(
+                                    'Belum punya akun? ',
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      color: colorScheme.onSurface.withValues(
+                                        alpha: 0.72,
+                                      ),
+                                    ),
+                                  ),
+                                  InkWell(
+                                    borderRadius: BorderRadius.circular(6),
+                                    onTap: isBusy ? null : _openRegister,
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 4,
+                                        vertical: 2,
+                                      ),
+                                      child: Text(
+                                        'Daftar sekarang',
+                                        style: theme.textTheme.bodyMedium
+                                            ?.copyWith(
+                                              color: colorScheme.primary,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 14),
 
                           // Info akun demo sementara
                           _staggerItem(
@@ -672,7 +743,7 @@ class _LoginScreenState extends State<LoginScreen>
                                 0,
                                 18 * (1 - headerTextAnim.value),
                               ),
-                              child: _buildHeaderContent(theme),
+                              child: _buildHeaderContent(theme, colorScheme),
                             ),
                           ),
                         ),
@@ -801,7 +872,9 @@ class _CircleRevealPainter extends CustomPainter {
 }
 
 class _BouncingDotsLoader extends StatefulWidget {
-  const _BouncingDotsLoader({super.key});
+  const _BouncingDotsLoader({required this.color, super.key});
+
+  final Color color;
 
   @override
   State<_BouncingDotsLoader> createState() => _BouncingDotsLoaderState();
@@ -847,7 +920,7 @@ class _BouncingDotsLoaderState extends State<_BouncingDotsLoader>
                 height: 8.5,
                 margin: const EdgeInsets.symmetric(horizontal: 4),
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: alpha),
+                  color: widget.color.withValues(alpha: alpha),
                   shape: BoxShape.circle,
                 ),
               ),
