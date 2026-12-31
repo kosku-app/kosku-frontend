@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:kosku_app/providers/auth_provider.dart';
 import 'package:kosku_app/providers/theme_provider.dart';
+import 'package:kosku_app/providers/transaction_provider.dart';
 import 'package:kosku_app/views/screens/about_screen.dart';
 import 'package:kosku_app/views/screens/login_screen.dart';
 import 'package:provider/provider.dart';
@@ -52,14 +53,21 @@ class ProfileScreen extends StatelessWidget {
 
     if (shouldLogout != true || !context.mounted) return;
 
-    await context.read<AuthProvider>().logout();
+    final error = await context.read<AuthProvider>().logout();
     if (!context.mounted) return;
+    if (error != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error), behavior: SnackBarBehavior.floating),
+      );
+      return;
+    }
+    context.read<TransactionProvider>().clearForLogout();
 
     Navigator.of(context).pushAndRemoveUntil(
       PageRouteBuilder(
         transitionDuration: const Duration(milliseconds: 400),
-        pageBuilder: (_, __, ___) => const LoginScreen(),
-        transitionsBuilder: (_, animation, __, child) {
+        pageBuilder: (_, _, _) => const LoginScreen(),
+        transitionsBuilder: (_, animation, _, child) {
           return FadeTransition(
             opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
             child: child,
@@ -241,7 +249,7 @@ class ProfileScreen extends StatelessWidget {
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                'Deskripsi, tujuan, fitur & versi 1.0.0',
+                                'Deskripsi, tujuan, fitur & versi 1.1.0',
                                 style: theme.textTheme.bodySmall?.copyWith(
                                   color: mutedText,
                                 ),
@@ -286,7 +294,7 @@ class ProfileScreen extends StatelessWidget {
               const SizedBox(height: 14),
 
               Text(
-                'Budgetin v1.0.0 • D4 Teknik Informatika ULBI',
+                'Budgetin v1.1.0 • D4 Teknik Informatika ULBI',
                 textAlign: TextAlign.center,
                 style: theme.textTheme.labelSmall?.copyWith(color: mutedText),
               ),
@@ -668,7 +676,7 @@ class _DeveloperFlipCardState extends State<_DeveloperFlipCard>
                   ),
                   const SizedBox(height: 16),
 
-                  // Badge Jobdesk
+                  // Badge tim pengembang
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.symmetric(
@@ -689,7 +697,7 @@ class _DeveloperFlipCardState extends State<_DeveloperFlipCard>
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            member.role,
+                            'Tim Pengembang',
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -796,7 +804,7 @@ class _DeveloperFlipCardState extends State<_DeveloperFlipCard>
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                'KONTRIBUSI & QR GITHUB • ${widget.cardNumber}',
+                'PROFIL GITHUB • ${widget.cardNumber}',
                 style: TextStyle(
                   fontSize: 10.5,
                   letterSpacing: 0.7,
@@ -830,7 +838,7 @@ class _DeveloperFlipCardState extends State<_DeveloperFlipCard>
           ),
           const SizedBox(height: 12),
 
-          // Konten tengah: Jobdesk + QR Code asli
+          // Konten tengah: profil netral + QR Code
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -850,14 +858,25 @@ class _DeveloperFlipCardState extends State<_DeveloperFlipCard>
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      member.contribution,
+                      member.kelas,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 11.5,
-                        height: 1.4,
+                        height: 1.3,
                         color: mutedText,
                       ),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 4),
+                    Text(
+                      'NPM ${member.npm}',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: mutedText,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 9,
@@ -948,43 +967,13 @@ class _DeveloperFlipCardState extends State<_DeveloperFlipCard>
           Divider(height: 1, color: borderColor),
           const SizedBox(height: 10),
 
-          // Footer belakang: tujuan QR + tombol Salin NPM
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Scan QR untuk membuka profil GitHub',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 10.5, color: mutedText),
-                ),
-              ),
-              const SizedBox(width: 8),
-              TextButton.icon(
-                onPressed: () => _copyText(member.npm, 'NPM'),
-                style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  backgroundColor: scheme.primary.withAlpha(22),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                ),
-                icon: Icon(Icons.copy_rounded, size: 13, color: scheme.primary),
-                label: Text(
-                  'Salin NPM',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: scheme.primary,
-                  ),
-                ),
-              ),
-            ],
+          Align(
+            alignment: Alignment.center,
+            child: Text(
+              'Scan QR untuk membuka profil GitHub',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 10.5, color: mutedText),
+            ),
           ),
         ],
       ),

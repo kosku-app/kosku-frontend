@@ -111,14 +111,21 @@ class _HomeScreenState extends State<HomeScreen> {
 
     if (shouldLogout != true || !context.mounted) return;
 
-    await context.read<AuthProvider>().logout();
+    final error = await context.read<AuthProvider>().logout();
     if (!context.mounted) return;
+    if (error != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error), behavior: SnackBarBehavior.floating),
+      );
+      return;
+    }
+    context.read<TransactionProvider>().clearForLogout();
 
     Navigator.of(context).pushAndRemoveUntil(
       PageRouteBuilder(
         transitionDuration: const Duration(milliseconds: 400),
-        pageBuilder: (_, __, ___) => const LoginScreen(),
-        transitionsBuilder: (_, animation, __, child) {
+        pageBuilder: (_, _, _) => const LoginScreen(),
+        transitionsBuilder: (_, animation, _, child) {
           return FadeTransition(
             opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
             child: child,
@@ -291,6 +298,8 @@ class _HomeScreenState extends State<HomeScreen> {
         : authProvider.displayName.trim();
 
     final balance = txProvider.balance;
+    final budgetCycleRemaining = txProvider.budgetCycleRemaining;
+    final hasBudgetTarget = txProvider.hasBudgetTarget;
     final totalIncome = txProvider.totalIncome;
     final totalExpense = txProvider.totalExpense;
     final safeDaily = txProvider.dailySafeLimit;
@@ -340,6 +349,41 @@ class _HomeScreenState extends State<HomeScreen> {
       key: key,
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 108),
       children: [
+        if (authProvider.isLoading)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 12),
+            child: LinearProgressIndicator(),
+          ),
+        if (authProvider.errorMessage != null) ...[
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.errorContainer,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    authProvider.errorMessage!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onErrorContainer,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Muat ulang profil',
+                  onPressed: authProvider.loadSession,
+                  icon: Icon(
+                    Icons.refresh_rounded,
+                    color: Theme.of(context).colorScheme.onErrorContainer,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
         // Top Bar
         Row(
           children: [
@@ -448,7 +492,7 @@ class _HomeScreenState extends State<HomeScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Sisa Saldo Bulan Ini',
+                'Saldo Bersih Tercatat',
                 style: TextStyle(
                   color: Colors.white70,
                   fontSize: 13,
@@ -470,6 +514,54 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
               const SizedBox(height: 16),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white.withAlpha(28),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        !hasBudgetTarget
+                            ? 'Budget Siklus'
+                            : budgetCycleRemaining < 0
+                            ? 'Melebihi Budget Siklus'
+                            : 'Sisa Budget Siklus',
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          hasBudgetTarget
+                              ? _formatRupiah(
+                                  budgetCycleRemaining,
+                                  showNegativeSign: true,
+                                )
+                              : 'Belum diatur',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
               Row(
                 children: [
                   Expanded(
@@ -556,19 +648,33 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const SizedBox(height: 12),
               Text(
-                'Batas Aman Hari Ini',
+                'Batas Budget Hari Ini',
                 style: TextStyle(fontSize: 12, color: statusTextDark),
               ),
-              const SizedBox(height: 2),
-              _buildAnimatedRupiah(
-                value: safeDaily,
-                suffix: ' / hari',
-                style: TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w700,
-                  color: isDark ? Colors.white : statusTextDark,
-                ),
+              Text(
+                'Dari sisa budget siklus hingga kiriman',
+                style: TextStyle(fontSize: 10, color: statusTextDark),
               ),
+              const SizedBox(height: 2),
+              if (hasBudgetTarget)
+                _buildAnimatedRupiah(
+                  value: safeDaily,
+                  suffix: ' / hari',
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    color: isDark ? Colors.white : statusTextDark,
+                  ),
+                )
+              else
+                Text(
+                  'Atur budget untuk melihat batas harian',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: isDark ? Colors.white : statusTextDark,
+                  ),
+                ),
               const SizedBox(height: 12),
               TweenAnimationBuilder<double>(
                 tween: Tween<double>(begin: 0, end: usedRatio),
@@ -593,7 +699,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    '$usedPercent% Anggaran Terpakai',
+                    hasBudgetTarget
+                        ? '$usedPercent% Anggaran Siklus Terpakai'
+                        : 'Anggaran siklus belum diatur',
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
@@ -620,7 +728,7 @@ class _HomeScreenState extends State<HomeScreen> {
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             itemCount: categories.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 8),
+            separatorBuilder: (_, _) => const SizedBox(width: 8),
             itemBuilder: (context, index) {
               final entry = categories[index];
               final name = entry.key;
@@ -695,6 +803,35 @@ class _HomeScreenState extends State<HomeScreen> {
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 28),
             child: Center(child: CircularProgressIndicator()),
+          )
+        else if (txProvider.errorMessage != null)
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.errorContainer,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: borderColor),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    txProvider.errorMessage!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onErrorContainer,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Muat ulang data',
+                  onPressed: txProvider.refresh,
+                  icon: Icon(
+                    Icons.refresh_rounded,
+                    color: Theme.of(context).colorScheme.onErrorContainer,
+                  ),
+                ),
+              ],
+            ),
           )
         else if (recentTransactions.isEmpty)
           Container(

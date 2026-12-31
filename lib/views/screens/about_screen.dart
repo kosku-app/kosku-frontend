@@ -5,8 +5,6 @@ class TeamMember {
   final String npm;
   final String kelas;
   final String github;
-  final String role;
-  final String contribution;
   final String photoAsset;
 
   const TeamMember({
@@ -14,8 +12,6 @@ class TeamMember {
     required this.npm,
     required this.kelas,
     this.github = '',
-    required this.role,
-    required this.contribution,
     this.photoAsset = '',
   });
 
@@ -44,8 +40,6 @@ const koskuTeamMembers = [
     npm: '714240001',
     kelas: '3A D4 Teknik Informatika',
     github: '@affifahputri',
-    role: 'Tema, Auth Lokal, Beranda & Transaksi',
-    contribution: 'Menyiapkan tema dinamis, splash & login lokal, dashboard Beranda, serta fitur tambah, ubah, hapus, dan filter transaksi.',
     photoAsset: 'assets/images/affifah.jpeg',
   ),
   TeamMember(
@@ -53,8 +47,6 @@ const koskuTeamMembers = [
     npm: '714240014',
     kelas: '3A D4 Teknik Informatika',
     github: '@ysmndiyah',
-    role: 'UI/UX Budget, Profil Tim & Tentang Aplikasi',
-    contribution: 'Merancang halaman Budget Bulanan & Mode Tanggal Tua, Profil ID Card 3D dengan QR GitHub, serta halaman Tentang Aplikasi.',
     photoAsset: 'assets/images/yasmin.jpeg',
   ),
 ];
@@ -101,7 +93,7 @@ class TeamMemberAvatar extends StatelessWidget {
         width: size,
         height: size,
         fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => fallback,
+        errorBuilder: (_, _, _) => fallback,
       ),
     );
   }
@@ -229,7 +221,7 @@ class AboutScreen extends StatelessWidget {
                       borderRadius: BorderRadius.circular(999),
                     ),
                     child: Text(
-                      'Versi 1.0.0',
+                      'Versi 1.1.0',
                       style: theme.textTheme.labelMedium?.copyWith(
                         color: scheme.primary,
                         fontWeight: FontWeight.w700,
@@ -365,7 +357,7 @@ class AboutScreen extends StatelessWidget {
 
             // Tim Pembuat
             Text(
-              'Tim Pembuat',
+              'Tim Pengembang',
               style: theme.textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.bold,
               ),
@@ -427,22 +419,6 @@ class AboutScreen extends StatelessWidget {
                               ],
                             ),
                           ],
-                          const SizedBox(height: 4),
-                          Text(
-                            member.role,
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              color: scheme.primary,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            member.contribution,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: scheme.onSurfaceVariant,
-                              height: 1.4,
-                            ),
-                          ),
                         ],
                       ),
                     ),

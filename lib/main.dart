@@ -1,21 +1,27 @@
 import 'package:flutter/material.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:kosku_app/config/supabase_config.dart';
 import 'package:kosku_app/core/theme/app_theme.dart';
 import 'package:kosku_app/providers/auth_provider.dart';
 import 'package:kosku_app/providers/theme_provider.dart';
 import 'package:kosku_app/providers/transaction_provider.dart';
 import 'package:kosku_app/views/screens/splash_screen.dart';
 import 'package:provider/provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await Supabase.initialize(
+    url: SupabaseConfig.url,
+    publishableKey: SupabaseConfig.publishableKey,
+  );
   await initializeDateFormatting('id_ID', null);
 
   final themeProvider = ThemeProvider();
   await themeProvider.loadTheme();
 
   final authProvider = AuthProvider();
-  await authProvider.loadSession();
+  final sessionLoad = authProvider.loadSession();
 
   runApp(
     MultiProvider(
@@ -27,6 +33,7 @@ Future<void> main() async {
       child: const BudgetinApp(),
     ),
   );
+  await sessionLoad;
 }
 
 class BudgetinApp extends StatelessWidget {

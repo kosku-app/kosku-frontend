@@ -86,7 +86,13 @@ class _SplashScreenState extends State<SplashScreen>
     await Future.delayed(const Duration(milliseconds: 250));
     if (!mounted) return;
 
-    final isLoggedIn = context.read<AuthProvider>().isLoggedIn;
+    final authProvider = context.read<AuthProvider>();
+    while (authProvider.isLoading) {
+      await Future.delayed(const Duration(milliseconds: 50));
+      if (!mounted) return;
+    }
+
+    final isLoggedIn = authProvider.isLoggedIn;
     final Widget nextPage = isLoggedIn
         ? const HomeScreen()
         : const LoginScreen();
@@ -94,8 +100,8 @@ class _SplashScreenState extends State<SplashScreen>
     Navigator.of(context).pushReplacement(
       PageRouteBuilder(
         transitionDuration: const Duration(milliseconds: 300),
-        pageBuilder: (_, __, ___) => nextPage,
-        transitionsBuilder: (_, animation, __, child) {
+        pageBuilder: (_, _, _) => nextPage,
+        transitionsBuilder: (_, animation, _, child) {
           return FadeTransition(
             opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
             child: child,

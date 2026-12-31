@@ -196,7 +196,7 @@ class _EditProfileSheetState extends State<EditProfileSheet> {
   }
 
   Future<String> _copyPickedImage(XFile image) async {
-    final safeUsername = context.read<AuthProvider>().username.replaceAll(
+    final safeUserId = context.read<AuthProvider>().userId.replaceAll(
       RegExp(r'[^a-zA-Z0-9_-]'),
       '_',
     );
@@ -206,15 +206,12 @@ class _EditProfileSheetState extends State<EditProfileSheet> {
 
     final timestamp = DateTime.now().microsecondsSinceEpoch;
     var destination = File(
-      p.join(avatarsDirectory.path, '${safeUsername}_$timestamp.jpg'),
+      p.join(avatarsDirectory.path, '${safeUserId}_$timestamp.jpg'),
     );
     var suffix = 1;
     while (await destination.exists()) {
       destination = File(
-        p.join(
-          avatarsDirectory.path,
-          '${safeUsername}_${timestamp}_$suffix.jpg',
-        ),
+        p.join(avatarsDirectory.path, '${safeUserId}_${timestamp}_$suffix.jpg'),
       );
       suffix++;
     }
