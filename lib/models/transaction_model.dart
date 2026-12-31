@@ -26,6 +26,12 @@ class TransactionModel {
 
   bool get isIncome => type == 'pemasukan';
 
+  String get databaseType => switch (type) {
+    'pemasukan' => 'income',
+    'pengeluaran' => 'expense',
+    _ => throw FormatException('Jenis transaksi tidak dikenal: $type'),
+  };
+
   /// Mengubah string hex warna menjadi object Color Flutter.
   Color get labelColor {
     final cleaned = colorHex.replaceAll('#', '').trim();
@@ -59,35 +65,64 @@ class TransactionModel {
     );
   }
 
-  /// Mengubah JSON dari API menjadi object TransactionModel.
+  /// Mengubah row Supabase menjadi object transaksi aplikasi.
   factory TransactionModel.fromJson(Map<String, dynamic> json) {
     final rawAmount = json['amount'];
     final parsedAmount = rawAmount is num
         ? rawAmount.toInt()
-        : int.tryParse(rawAmount?.toString() ?? '0') ?? 0;
+        : int.tryParse(rawAmount?.toString() ?? '');
+    if (parsedAmount == null) {
+      throw const FormatException('Nominal transaksi tidak valid.');
+    }
+
+    final type = switch (json['type']) {
+      'income' => 'pemasukan',
+      'expense' => 'pengeluaran',
+      _ => throw FormatException(
+        'Jenis transaksi Supabase tidak dikenal: ${json['type']}',
+      ),
+    };
+    final date = DateTime.tryParse(json['transaction_date']?.toString() ?? '');
+    if (date == null) {
+      throw const FormatException('Tanggal transaksi tidak valid.');
+    }
 
     return TransactionModel(
       id: json['id']?.toString() ?? '',
       title: json['title']?.toString() ?? '',
-      type: json['type']?.toString() ?? 'pengeluaran',
+      type: type,
       amount: parsedAmount,
       category: json['category']?.toString() ?? 'Lainnya',
       colorHex: json['color_hex']?.toString() ?? '#0F766E',
-      date: DateTime.tryParse(json['date']?.toString() ?? '') ?? DateTime.now(),
+      date: date,
       note: json['note']?.toString() ?? '',
       receiptPath: json['receipt_path']?.toString() ?? '',
     );
   }
 
-  /// Mengubah object TransactionModel menjadi JSON untuk dikirim ke API.
-  Map<String, dynamic> toJson() {
+  /// Membuat payload insert dengan seluruh kolom NOT NULL terisi.
+  Map<String, dynamic> toSupabaseJson({required String userId}) {
     return {
+      'user_id': userId,
       'title': title,
-      'type': type,
+      'type': databaseType,
       'amount': amount,
       'category': category,
       'color_hex': colorHex,
-      'date': date.toIso8601String(),
+      'transaction_date': date.toIso8601String().split('T').first,
+      'note': note,
+      'receipt_path': receiptPath,
+    };
+  }
+
+  Map<String, dynamic> toSupabaseUpdateJson() {
+    return {
+      'title': title,
+      'type': databaseType,
+      'amount': amount,
+      'category': category,
+      'color_hex': colorHex,
+      'transaction_date': date.toIso8601String().split('T').first,
       'note': note,
       'receipt_path': receiptPath,
     };

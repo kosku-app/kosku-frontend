@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:kosku_app/providers/auth_provider.dart';
+import 'package:kosku_app/providers/transaction_provider.dart';
 import 'package:provider/provider.dart';
 
 /// Route khusus dengan animasi 3-lapis gelombang (morphing wave)
@@ -78,6 +79,7 @@ class _RegisterScreenState extends State<RegisterScreen>
     with SingleTickerProviderStateMixin {
   final _formKey = GlobalKey<FormState>();
   final _displayNameController = TextEditingController();
+  final _emailController = TextEditingController();
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
@@ -100,6 +102,7 @@ class _RegisterScreenState extends State<RegisterScreen>
   @override
   void dispose() {
     _displayNameController.dispose();
+    _emailController.dispose();
     _usernameController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
@@ -121,6 +124,7 @@ class _RegisterScreenState extends State<RegisterScreen>
     setState(() => _errorMessage = null);
 
     final error = await auth.register(
+      email: _emailController.text,
       username: _usernameController.text,
       password: _passwordController.text,
       displayName: _displayNameController.text,
@@ -134,8 +138,11 @@ class _RegisterScreenState extends State<RegisterScreen>
       return;
     }
 
+    await context.read<TransactionProvider>().refresh();
+    if (!mounted) return;
+
     // Kembali ke Login dengan animasi reverse sambil mengirim username baru
-    Navigator.of(context).pop(_usernameController.text.trim().toLowerCase());
+    Navigator.of(context).pop(_emailController.text.trim().toLowerCase());
   }
 
   Widget _routeStagger({
@@ -411,6 +418,47 @@ class _RegisterScreenState extends State<RegisterScreen>
                                 hintText: 'Contoh: Affifah',
                                 prefixIcon: Icons.badge_outlined,
                               ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+
+                      // Email
+                      _routeStagger(
+                        animation: routeAnim,
+                        start: 0.44,
+                        end: 0.80,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Email',
+                              style: theme.textTheme.labelLarge?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            TextFormField(
+                              controller: _emailController,
+                              keyboardType: TextInputType.emailAddress,
+                              autofillHints: const [AutofillHints.email],
+                              textInputAction: TextInputAction.next,
+                              autocorrect: false,
+                              decoration: _buildInputDecoration(
+                                theme: theme,
+                                inputFill: inputFill,
+                                hintText: 'Masukkan alamat email',
+                                prefixIcon: Icons.email_outlined,
+                              ),
+                              validator: (value) {
+                                final email = value?.trim() ?? '';
+                                if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+                                    .hasMatch(email)) {
+                                  return 'Masukkan alamat email yang valid';
+                                }
+                                return null;
+                              },
                             ),
                           ],
                         ),

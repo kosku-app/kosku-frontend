@@ -28,13 +28,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
 
   bool get _isEditing => widget.transaction != null;
 
-  static const List<int> _quickAmounts = [
-    10000,
-    15000,
-    25000,
-    50000,
-    100000,
-  ];
+  static const List<int> _quickAmounts = [10000, 15000, 25000, 50000, 100000];
 
   @override
   void initState() {
@@ -126,6 +120,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
 
     setState(() => _isSubmitting = true);
 
+    final String? error;
     if (_isEditing) {
       final updated = widget.transaction!.copyWith(
         title: _titleController.text.trim(),
@@ -136,7 +131,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
         date: _selectedDate,
         note: _noteController.text.trim(),
       );
-      await txProvider.updateTransaction(updated);
+      error = await txProvider.updateTransaction(updated);
     } else {
       final newTx = TransactionModel(
         id: '',
@@ -148,10 +143,17 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
         date: _selectedDate,
         note: _noteController.text.trim(),
       );
-      await txProvider.addTransaction(newTx);
+      error = await txProvider.addTransaction(newTx);
     }
 
     if (!mounted) return;
+    if (error != null) {
+      setState(() => _isSubmitting = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error), behavior: SnackBarBehavior.floating),
+      );
+      return;
+    }
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -172,12 +174,15 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
     final colorScheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
     final cardColor = isDark ? const Color(0xFF1E293B) : Colors.white;
-    final borderColor =
-        isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
-    final primaryText =
-        isDark ? const Color(0xFFF8FAFC) : const Color(0xFF0F172A);
-    final mutedText =
-        isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    final borderColor = isDark
+        ? const Color(0xFF334155)
+        : const Color(0xFFE2E8F0);
+    final primaryText = isDark
+        ? const Color(0xFFF8FAFC)
+        : const Color(0xFF0F172A);
+    final mutedText = isDark
+        ? const Color(0xFF94A3B8)
+        : const Color(0xFF64748B);
 
     final isIncome = _type == 'pemasukan';
     final accentColor = isIncome ? AppTheme.incomeColor : AppTheme.expenseColor;
@@ -315,8 +320,9 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
                           setState(() {
                             _amountController.value = TextEditingValue(
                               text: text,
-                              selection:
-                                  TextSelection.collapsed(offset: text.length),
+                              selection: TextSelection.collapsed(
+                                offset: text.length,
+                              ),
                             );
                           });
                         },
@@ -410,9 +416,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
                     fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
                     color: isSelected ? Colors.white : primaryText,
                   ),
-                  side: BorderSide(
-                    color: isSelected ? catColor : borderColor,
-                  ),
+                  side: BorderSide(color: isSelected ? catColor : borderColor),
                   showCheckmark: false,
                   onSelected: (_) {
                     setState(() => _selectedCategory = category);
@@ -436,8 +440,10 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
               onTap: _pickDate,
               borderRadius: BorderRadius.circular(16),
               child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 15,
+                ),
                 decoration: BoxDecoration(
                   color: cardColor,
                   borderRadius: BorderRadius.circular(16),
@@ -453,8 +459,10 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
-                        DateFormat('EEEE, d MMMM yyyy', 'id_ID')
-                            .format(_selectedDate),
+                        DateFormat(
+                          'EEEE, d MMMM yyyy',
+                          'id_ID',
+                        ).format(_selectedDate),
                         style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w500,
@@ -576,11 +584,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(
-                icon,
-                size: 18,
-                color: selected ? activeColor : mutedText,
-              ),
+              Icon(icon, size: 18, color: selected ? activeColor : mutedText),
               const SizedBox(width: 6),
               Text(
                 label,

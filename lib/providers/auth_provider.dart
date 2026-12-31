@@ -1,72 +1,70 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:kosku_app/config/supabase_config.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 class AuthProvider extends ChangeNotifier {
-  static const String _keyIsLoggedIn = 'kosku_is_logged_in';
-  static const String _keyUsername = 'kosku_username';
-  static const String _keyDisplayName = 'kosku_display_name';
-  static const String _keyAccounts = 'kosku_registered_accounts';
-  static const String _keyAvatarPath = 'kosku_avatar_path';
-  static const String _keyDemoProfile = 'kosku_demo_profile';
+  final SupabaseClient _client;
 
   bool _isLoggedIn = false;
   bool _isLoading = false;
+  String _userId = '';
+  String _email = '';
   String _username = '';
   String _displayName = 'Anak Kos';
   String? _avatarPath;
+  String? _errorMessage;
+  int _authGeneration = 0;
+
+  AuthProvider({SupabaseClient? client}) : _client = client ?? supabase;
 
   bool get isLoggedIn => _isLoggedIn;
   bool get isLoading => _isLoading;
+  String get userId => _userId;
+  String get email => _email;
   String get username => _username;
   String get displayName => _displayName;
   String? get avatarPath => _avatarPath;
+  String? get errorMessage => _errorMessage;
 
-  Map<String, dynamic> _decodeAccounts(SharedPreferences prefs) {
-    final raw = prefs.getString(_keyAccounts);
-    if (raw == null || raw.isEmpty) return {};
-    final decoded = jsonDecode(raw);
-    if (decoded is! Map<String, dynamic>) {
-      throw const FormatException('Data akun lokal tidak valid.');
+  String _avatarPreferenceKey(String userId) => 'kosku_avatar_path_$userId';
+
+  String _fallbackUsername(User user) {
+    final metadataUsername = user.userMetadata?['username']?.toString().trim();
+    if (metadataUsername != null && metadataUsername.isNotEmpty) {
+      return metadataUsername;
     }
-    return decoded;
+    final email = user.email?.trim() ?? '';
+    final prefix = email.split('@').first;
+    return prefix.isEmpty ? 'anak_kos' : prefix;
   }
 
-  Map<String, dynamic> _decodeDemoProfile(SharedPreferences prefs) {
-    final raw = prefs.getString(_keyDemoProfile);
-    if (raw == null || raw.isEmpty) return {};
-    final decoded = jsonDecode(raw);
-    if (decoded is! Map<String, dynamic>) {
-      throw const FormatException('Data profil demo tidak valid.');
-    }
-    return decoded;
+  String _fallbackDisplayName(User user) {
+    final metadataName = user.userMetadata?['full_name']?.toString().trim();
+    return metadataName == null || metadataName.isEmpty
+        ? 'Anak Kos'
+        : metadataName;
   }
 
-  Map<String, dynamic> _readProfile(
-    SharedPreferences prefs,
-    String username,
-  ) {
-    if (username == 'budgetin') return _decodeDemoProfile(prefs);
-
-    final account = _decodeAccounts(prefs)[username];
-    if (account is Map) return Map<String, dynamic>.from(account);
-    return {};
+  void _setAuthenticatedUser(User user) {
+    _authGeneration++;
+    _isLoggedIn = true;
+    _userId = user.id;
+    _email = user.email ?? '';
+    _username = _fallbackUsername(user);
+    _displayName = _fallbackDisplayName(user);
+    _avatarPath = null;
   }
 
-  String? _profileString(Map<String, dynamic> profile, String key) {
-    final value = profile[key];
-    return value is String && value.isNotEmpty ? value : null;
-  }
-
-  Future<String?> _existingAvatarPath(String? avatarPath) async {
-    if (kIsWeb || avatarPath == null || avatarPath.isEmpty) return null;
+  Future<String?> _existingAvatarPath(String? path) async {
+    if (kIsWeb || path == null || path.isEmpty) return null;
     try {
-      return await File(avatarPath).exists() ? avatarPath : null;
+      return await File(path).exists() ? path : null;
     } on FileSystemException {
       return null;
     } on ArgumentError {
@@ -74,20 +72,283 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> _saveSessionProfile(
-    SharedPreferences prefs, {
-    required String displayName,
-    required String? avatarPath,
+  Future<void> _loadProfile(User user) async {
+    final generation = _authGeneration;
+    final profile = await _client
+        .from('profiles')
+        .select('username, full_name')
+        .eq('id', user.id)
+        .maybeSingle();
+    if (!_isCurrentUser(generation, user.id)) return;
+
+    Map<String, dynamic> row;
+    if (profile == null) {
+      row = {
+        'id': user.id,
+        'username': _fallbackUsername(user),
+        'full_name': _fallbackDisplayName(user),
+      };
+      await _client.from('profiles').upsert(row, onConflict: 'id');
+      if (!_isCurrentUser(generation, user.id)) return;
+    } else {
+      row = Map<String, dynamic>.from(profile);
+    }
+
+    final username = row['username']?.toString().trim() ?? '';
+    final fullName = row['full_name']?.toString().trim() ?? '';
+    _username = username.isEmpty ? _fallbackUsername(user) : username;
+    _displayName = fullName.isEmpty ? _fallbackDisplayName(user) : fullName;
+
+    final prefs = await SharedPreferences.getInstance();
+    if (!_isCurrentUser(generation, user.id)) return;
+    final avatarPath = await _existingAvatarPath(
+      prefs.getString(_avatarPreferenceKey(user.id)),
+    );
+    if (!_isCurrentUser(generation, user.id)) return;
+    _avatarPath = avatarPath;
+  }
+
+  Future<void> _removeLegacyLocalAccounts() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('kosku_is_logged_in');
+    await prefs.remove('kosku_username');
+    await prefs.remove('kosku_display_name');
+    await prefs.remove('kosku_registered_accounts');
+    await prefs.remove('kosku_avatar_path');
+    await prefs.remove('kosku_demo_profile');
+  }
+
+  Future<void> loadSession() async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      await _removeLegacyLocalAccounts();
+      final user = _client.auth.currentUser;
+      if (user == null) {
+        _clearAuthenticatedState();
+        return;
+      }
+
+      _setAuthenticatedUser(user);
+      try {
+        await _loadProfile(user);
+      } on PostgrestException {
+        _errorMessage =
+            'Sesi aktif, tetapi profil gagal dimuat dari Supabase. '
+            'Periksa koneksi dan policy RLS.';
+      }
+    } catch (error) {
+      _errorMessage = _authRequestError(error, 'memuat sesi');
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<String?> register({
+    required String email,
+    required String username,
+    required String password,
+    String? displayName,
   }) async {
-    if (!await prefs.setString(_keyDisplayName, displayName)) {
-      throw StateError('Nama profil gagal disimpan ke sesi.');
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final cleanEmail = email.trim().toLowerCase();
+      final cleanUsername = username.trim().toLowerCase();
+      final cleanDisplayName = displayName?.trim().isNotEmpty == true
+          ? displayName!.trim()
+          : cleanUsername;
+
+      if (!_isValidEmail(cleanEmail)) {
+        return 'Masukkan alamat email yang valid.';
+      }
+      if (cleanUsername.length < 3) {
+        return 'Username minimal 3 karakter.';
+      }
+      if (RegExp(r'\s').hasMatch(cleanUsername)) {
+        return 'Username tidak boleh mengandung spasi.';
+      }
+      if (password.length < 6) {
+        return 'Password minimal 6 karakter.';
+      }
+
+      final response = await _client.auth.signUp(
+        email: cleanEmail,
+        password: password,
+        data: {'username': cleanUsername, 'full_name': cleanDisplayName},
+      );
+      final user = response.user;
+      if (user == null) {
+        return 'Akun belum berhasil dibuat. Silakan coba lagi.';
+      }
+
+      if (response.session != null) {
+        _setAuthenticatedUser(user);
+        try {
+          await _client.from('profiles').upsert({
+            'id': user.id,
+            'username': cleanUsername,
+            'full_name': cleanDisplayName,
+            'monthly_budget': 0,
+          }, onConflict: 'id');
+          await _loadProfile(user);
+        } on PostgrestException {
+          const message =
+              'Akun berhasil dibuat, tetapi profil gagal disinkronkan. '
+              'Silakan masuk dan atur target budget kembali.';
+          _errorMessage = message;
+          return message;
+        } catch (error) {
+          final message = _authRequestError(error, 'menyimpan profil awal');
+          _errorMessage = message;
+          return message;
+        }
+      }
+      return null;
+    } on AuthException catch (error) {
+      return _authError(error);
+    } catch (error) {
+      return _authRequestError(error, 'mendaftarkan akun');
+    } finally {
+      _isLoading = false;
+      notifyListeners();
     }
-    final savedAvatar = avatarPath == null
-        ? await prefs.remove(_keyAvatarPath)
-        : await prefs.setString(_keyAvatarPath, avatarPath);
-    if (!savedAvatar) {
-      throw StateError('Foto profil gagal disimpan ke sesi.');
+  }
+
+  Future<String?> login({
+    required String email,
+    required String password,
+  }) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final cleanEmail = email.trim().toLowerCase();
+      if (!_isValidEmail(cleanEmail)) {
+        return 'Masukkan alamat email yang valid.';
+      }
+      if (password.isEmpty) return 'Password wajib diisi.';
+
+      final response = await _client.auth.signInWithPassword(
+        email: cleanEmail,
+        password: password,
+      );
+      final user = response.user;
+      if (user == null || response.session == null) {
+        return 'Sesi login tidak tersedia. Periksa email dan password.';
+      }
+
+      _setAuthenticatedUser(user);
+      try {
+        await _loadProfile(user);
+      } on PostgrestException {
+        _errorMessage =
+            'Login berhasil, tetapi profil gagal dimuat. '
+            'Periksa koneksi dan policy RLS.';
+      } catch (error) {
+        _errorMessage = _authRequestError(error, 'memuat profil');
+      }
+      return null;
+    } on AuthException catch (error) {
+      return _authError(error);
+    } catch (error) {
+      return _authRequestError(error, 'masuk ke akun');
+    } finally {
+      _isLoading = false;
+      notifyListeners();
     }
+  }
+
+  Future<String?> updateProfile({
+    required String displayName,
+    String? avatarPath,
+    bool removeAvatar = false,
+  }) async {
+    final cleanDisplayName = displayName.trim();
+    if (cleanDisplayName.isEmpty) return 'Nama panggilan tidak boleh kosong.';
+    if (cleanDisplayName.length > 30) {
+      return 'Nama panggilan maksimal 30 karakter.';
+    }
+    if (!_isLoggedIn || _userId.isEmpty) {
+      return 'Silakan masuk kembali sebelum mengubah profil.';
+    }
+
+    final generation = _authGeneration;
+    final userId = _userId;
+    final previousAvatarPath = _avatarPath;
+    final nextAvatarPath = removeAvatar
+        ? null
+        : avatarPath ?? previousAvatarPath;
+    if (nextAvatarPath != null && nextAvatarPath != previousAvatarPath) {
+      if (await _existingAvatarPath(nextAvatarPath) == null) {
+        return 'File foto profil tidak ditemukan.';
+      }
+    }
+    if (!_isCurrentUser(generation, userId)) {
+      return 'Sesi akun berubah. Profil tidak diperbarui di perangkat ini.';
+    }
+
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      final row = await _client
+          .from('profiles')
+          .update({'full_name': cleanDisplayName})
+          .eq('id', userId)
+          .select('id')
+          .maybeSingle();
+      if (!_isCurrentUser(generation, userId)) {
+        return 'Sesi akun berubah. Profil tidak diperbarui di perangkat ini.';
+      }
+      if (row == null) {
+        return 'Profil tidak ditemukan atau akses ditolak oleh policy RLS.';
+      }
+
+      _displayName = cleanDisplayName;
+      final prefs = await SharedPreferences.getInstance();
+      if (!_isCurrentUser(generation, userId)) {
+        return 'Sesi akun berubah. Profil tidak diperbarui di perangkat ini.';
+      }
+      final avatarSaved = nextAvatarPath == null
+          ? await prefs.remove(_avatarPreferenceKey(userId))
+          : await prefs.setString(_avatarPreferenceKey(userId), nextAvatarPath);
+      if (!_isCurrentUser(generation, userId)) {
+        return 'Sesi akun berubah. Profil tidak diperbarui di perangkat ini.';
+      }
+      if (!avatarSaved) {
+        _errorMessage = 'Nama tersimpan, tetapi foto profil gagal disimpan.';
+        return _errorMessage;
+      }
+
+      _avatarPath = nextAvatarPath;
+      notifyListeners();
+    } on PostgrestException {
+      return 'Profil gagal disimpan ke Supabase. '
+          'Periksa koneksi dan policy RLS.';
+    } catch (error) {
+      return _authRequestError(error, 'menyimpan profil');
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+
+    if (previousAvatarPath != nextAvatarPath) {
+      try {
+        await _deleteAvatarIfOwned(previousAvatarPath);
+      } on FileSystemException {
+        return 'Profil tersimpan, tetapi foto lama gagal dihapus.';
+      } on PlatformException {
+        return 'Profil tersimpan, tetapi foto lama gagal dihapus.';
+      }
+    }
+    return null;
   }
 
   Future<void> _deleteAvatarIfOwned(String? avatarPath) async {
@@ -104,254 +365,68 @@ class AuthProvider extends ChangeNotifier {
     if (await file.exists()) await file.delete();
   }
 
-  Future<void> loadSession() async {
-    final prefs = await SharedPreferences.getInstance();
-    _isLoggedIn = prefs.getBool(_keyIsLoggedIn) ?? false;
-    _username = prefs.getString(_keyUsername) ?? '';
-    final sessionDisplayName = prefs.getString(_keyDisplayName) ?? 'Anak Kos';
-    final profile = _isLoggedIn && _username.isNotEmpty
-        ? _readProfile(prefs, _username)
-        : <String, dynamic>{};
-    final storedDisplayName = _profileString(profile, 'displayName');
-    _displayName = storedDisplayName?.trim().isNotEmpty == true
-        ? storedDisplayName!.trim()
-        : sessionDisplayName;
-    final storedAvatarPath =
-        _profileString(profile, 'avatarPath') ??
-        prefs.getString(_keyAvatarPath);
-    _avatarPath = _isLoggedIn
-        ? await _existingAvatarPath(storedAvatarPath)
-        : null;
-    notifyListeners();
-  }
-
-  /// Mengembalikan null jika registrasi berhasil, atau pesan error jika gagal.
-  Future<String?> register({
-    required String username,
-    required String password,
-    String? displayName,
-  }) async {
+  Future<String?> logout() async {
     _isLoading = true;
+    _errorMessage = null;
     notifyListeners();
-
     try {
-      final cleanUser = username.trim().toLowerCase();
-      final cleanPass = password.trim();
-      final cleanDisplayName =
-          (displayName != null && displayName.trim().isNotEmpty)
-          ? displayName.trim()
-          : cleanUser;
-
-      if (cleanUser.isEmpty) {
-        return 'Username tidak boleh kosong.';
-      }
-      if (cleanUser.length < 3) {
-        return 'Username minimal 3 karakter.';
-      }
-      if (RegExp(r'\s').hasMatch(cleanUser)) {
-        return 'Username tidak boleh mengandung spasi.';
-      }
-      if (cleanUser == 'budgetin') {
-        return 'Username "budgetin" sudah dipakai oleh akun demo.';
-      }
-      if (cleanPass.length < 6) {
-        return 'Password minimal 6 karakter.';
-      }
-
-      await Future.delayed(const Duration(milliseconds: 600));
-
-      final prefs = await SharedPreferences.getInstance();
-      final accounts = _decodeAccounts(prefs);
-
-      if (accounts.containsKey(cleanUser)) {
-        return 'Username sudah terdaftar. Gunakan username lain.';
-      }
-
-      accounts[cleanUser] = {
-        'password': cleanPass,
-        'displayName': cleanDisplayName,
-      };
-      await prefs.setString(_keyAccounts, jsonEncode(accounts));
-
+      await _client.auth.signOut();
+      _clearAuthenticatedState();
       return null;
-    } catch (_) {
-      return 'Gagal mendaftarkan akun. Coba lagi.';
+    } on AuthException {
+      return 'Gagal keluar dari akun. Periksa koneksi lalu coba lagi.';
+    } catch (error) {
+      return _authRequestError(error, 'keluar dari akun');
     } finally {
       _isLoading = false;
       notifyListeners();
     }
   }
 
-  /// Mengembalikan null jika login berhasil, atau pesan error jika gagal.
-  Future<String?> login({
-    required String username,
-    required String password,
-  }) async {
-    _isLoading = true;
-    notifyListeners();
-
-    try {
-      // Simulasi jeda jaringan (nanti diganti request dio ke MockAPI)
-      await Future.delayed(const Duration(milliseconds: 600));
-
-      final cleanUser = username.trim().toLowerCase();
-      final cleanPass = password.trim();
-      final prefs = await SharedPreferences.getInstance();
-
-      if (cleanUser == 'budgetin' && cleanPass == 'budgetin123') {
-        final profile = _decodeDemoProfile(prefs);
-        final savedDisplayName = _profileString(profile, 'displayName');
-        _displayName = savedDisplayName?.trim().isNotEmpty == true
-            ? savedDisplayName!.trim()
-            : 'Anak Kos';
-        _avatarPath = await _existingAvatarPath(
-          _profileString(profile, 'avatarPath'),
-        );
-        _isLoggedIn = true;
-        _username = cleanUser;
-
-        await prefs.setBool(_keyIsLoggedIn, true);
-        await prefs.setString(_keyUsername, _username);
-        await _saveSessionProfile(
-          prefs,
-          displayName: _displayName,
-          avatarPath: _avatarPath,
-        );
-
-        return null;
-      }
-
-      final accounts = _decodeAccounts(prefs);
-      final userData = accounts[cleanUser];
-
-      if (userData is Map && userData['password'] == cleanPass) {
-        final profile = Map<String, dynamic>.from(userData);
-        final savedDisplayName = _profileString(profile, 'displayName')?.trim();
-        _avatarPath = await _existingAvatarPath(
-          _profileString(profile, 'avatarPath'),
-        );
-        _isLoggedIn = true;
-        _username = cleanUser;
-        _displayName = (savedDisplayName != null && savedDisplayName.isNotEmpty)
-            ? savedDisplayName
-            : cleanUser;
-
-        await prefs.setBool(_keyIsLoggedIn, true);
-        await prefs.setString(_keyUsername, _username);
-        await _saveSessionProfile(
-          prefs,
-          displayName: _displayName,
-          avatarPath: _avatarPath,
-        );
-
-        return null;
-      }
-
-      return 'Username atau password salah. Cek kembali akunmu atau gunakan budgetin / budgetin123.';
-    } catch (_) {
-      return 'Server tidak dapat dihubungi. Periksa koneksi internet kamu.';
-    } finally {
-      _isLoading = false;
-      notifyListeners();
-    }
-  }
-
-  Future<String?> updateProfile({
-    required String displayName,
-    String? avatarPath,
-    bool removeAvatar = false,
-  }) async {
-    final cleanDisplayName = displayName.trim();
-    if (cleanDisplayName.isEmpty) {
-      return 'Nama panggilan tidak boleh kosong.';
-    }
-    if (cleanDisplayName.length > 30) {
-      return 'Nama panggilan maksimal 30 karakter.';
-    }
-    if (!_isLoggedIn || _username.isEmpty) {
-      return 'Silakan masuk kembali sebelum mengubah profil.';
-    }
-
-    final previousAvatarPath = _avatarPath;
-    final nextAvatarPath = removeAvatar
-        ? null
-        : avatarPath ?? previousAvatarPath;
-    if (nextAvatarPath != null && nextAvatarPath != previousAvatarPath) {
-      final existingPath = await _existingAvatarPath(nextAvatarPath);
-      if (existingPath == null) {
-        return 'File foto profil tidak ditemukan.';
-      }
-    }
-
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      if (_username == 'budgetin') {
-        final profile = _decodeDemoProfile(prefs)
-          ..['displayName'] = cleanDisplayName;
-        if (nextAvatarPath == null) {
-          profile.remove('avatarPath');
-        } else {
-          profile['avatarPath'] = nextAvatarPath;
-        }
-        if (!await prefs.setString(_keyDemoProfile, jsonEncode(profile))) {
-          return 'Profil tidak dapat disimpan. Coba lagi.';
-        }
-      } else {
-        final accounts = _decodeAccounts(prefs);
-        final rawAccount = accounts[_username];
-        if (rawAccount is! Map) {
-          return 'Data akun tidak ditemukan. Silakan masuk kembali.';
-        }
-        final account = Map<String, dynamic>.from(rawAccount)
-          ..['displayName'] = cleanDisplayName;
-        if (nextAvatarPath == null) {
-          account.remove('avatarPath');
-        } else {
-          account['avatarPath'] = nextAvatarPath;
-        }
-        accounts[_username] = account;
-        if (!await prefs.setString(_keyAccounts, jsonEncode(accounts))) {
-          return 'Profil tidak dapat disimpan. Coba lagi.';
-        }
-      }
-
-      await _saveSessionProfile(
-        prefs,
-        displayName: cleanDisplayName,
-        avatarPath: nextAvatarPath,
-      );
-      _displayName = cleanDisplayName;
-      _avatarPath = nextAvatarPath;
-      notifyListeners();
-    } catch (_) {
-      return 'Gagal menyimpan profil. Coba lagi.';
-    }
-
-    if (previousAvatarPath != nextAvatarPath) {
-      try {
-        await _deleteAvatarIfOwned(previousAvatarPath);
-      } on FileSystemException {
-        return 'Profil tersimpan, tetapi foto lama gagal dihapus.';
-      } on PlatformException {
-        return 'Profil tersimpan, tetapi foto lama gagal dihapus.';
-      } on Exception {
-        return 'Profil tersimpan, tetapi foto lama gagal dihapus.';
-      }
-    }
-    return null;
-  }
-
-  Future<void> logout() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_keyIsLoggedIn);
-    await prefs.remove(_keyUsername);
-    await prefs.remove(_keyDisplayName);
-    await prefs.remove(_keyAvatarPath);
-
+  void _clearAuthenticatedState() {
+    _authGeneration++;
     _isLoggedIn = false;
+    _userId = '';
+    _email = '';
     _username = '';
     _displayName = 'Anak Kos';
     _avatarPath = null;
-    notifyListeners();
+    _errorMessage = null;
+  }
+
+  bool _isCurrentUser(int generation, String userId) {
+    return _authGeneration == generation && _isLoggedIn && _userId == userId;
+  }
+
+  bool _isValidEmail(String email) {
+    return RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email);
+  }
+
+  String _authError(AuthException error) {
+    final message = error.message.toLowerCase();
+    if (message.contains('invalid login credentials')) {
+      return 'Email atau password salah. Periksa kembali data masukmu.';
+    }
+    if (message.contains('already registered') ||
+        message.contains('user already exists')) {
+      return 'Email sudah terdaftar. Silakan masuk atau gunakan email lain.';
+    }
+    if (message.contains('weak password')) {
+      return 'Password minimal 6 karakter.';
+    }
+    if (message.contains('email not confirmed')) {
+      return 'Email belum dikonfirmasi. Periksa kotak masuk emailmu.';
+    }
+    if (message.contains('network') || message.contains('socket')) {
+      return 'Supabase tidak dapat dihubungi. Periksa koneksi internetmu.';
+    }
+    return 'Autentikasi gagal. Periksa data dan coba lagi.';
+  }
+
+  String _authRequestError(Object error, String action) {
+    if (error is PostgrestException && error.code == '42501') {
+      return 'Gagal $action: akses ditolak oleh policy keamanan Supabase (RLS).';
+    }
+    return 'Gagal $action. Periksa koneksi internet dan coba lagi.';
   }
 }

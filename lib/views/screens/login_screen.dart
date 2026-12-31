@@ -19,7 +19,7 @@ class _LoginScreenState extends State<LoginScreen>
   final _stackKey = GlobalKey();
   final _loginButtonKey = GlobalKey();
 
-  final _usernameController = TextEditingController();
+  final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
 
   late final AnimationController _entranceController;
@@ -37,12 +37,19 @@ class _LoginScreenState extends State<LoginScreen>
   Future<void> _openRegister() async {
     if (context.read<AuthProvider>().isLoading || _isRevealing) return;
 
-    final username = await Navigator.of(context)
+    final email = await Navigator.of(context)
         .push<String>(buildRegisterRoute());
-    if (!mounted || username == null) return;
+    if (!mounted) return;
+
+    final auth = context.read<AuthProvider>();
+    if (auth.isLoggedIn) {
+      await _completeLogin();
+      return;
+    }
+    if (email == null) return;
 
     setState(() {
-      _usernameController.text = username;
+      _emailController.text = email;
       _passwordController.clear();
       _errorMessage = null;
     });
@@ -55,7 +62,7 @@ class _LoginScreenState extends State<LoginScreen>
           behavior: SnackBarBehavior.floating,
           backgroundColor: colorScheme.primary,
           content: Text(
-            'Akun "$username" berhasil dibuat. Silakan masuk.',
+            'Akun "$email" berhasil dibuat. Silakan masuk.',
             style: TextStyle(color: colorScheme.onPrimary),
           ),
         ),
@@ -99,7 +106,7 @@ class _LoginScreenState extends State<LoginScreen>
 
   @override
   void dispose() {
-    _usernameController.dispose();
+    _emailController.dispose();
     _passwordController.dispose();
     _entranceController.dispose();
     _shakeController.dispose();
@@ -121,7 +128,7 @@ class _LoginScreenState extends State<LoginScreen>
     setState(() => _errorMessage = null);
 
     final error = await auth.login(
-      username: _usernameController.text,
+      email: _emailController.text,
       password: _passwordController.text,
     );
 
@@ -132,6 +139,12 @@ class _LoginScreenState extends State<LoginScreen>
       _shakeController.forward(from: 0);
       return;
     }
+
+    await _completeLogin();
+  }
+
+  Future<void> _completeLogin() async {
+    if (!mounted || _isRevealing) return;
 
     // Ambil posisi tengah tombol Masuk untuk pusat lingkaran membesar
     final stackBox = _stackKey.currentContext?.findRenderObject() as RenderBox?;
@@ -417,7 +430,7 @@ class _LoginScreenState extends State<LoginScreen>
                                   ),
                           ),
 
-                          // Input Username
+                          // Input Email
                           _staggerItem(
                             start: 0.44,
                             end: 0.78,
@@ -425,20 +438,22 @@ class _LoginScreenState extends State<LoginScreen>
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'Username',
+                                  'Email',
                                   style: theme.textTheme.labelLarge?.copyWith(
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
                                 const SizedBox(height: 8),
                                 TextFormField(
-                                  controller: _usernameController,
+                                  controller: _emailController,
+                                  keyboardType: TextInputType.emailAddress,
+                                  autofillHints: const [AutofillHints.email],
                                   textInputAction: TextInputAction.next,
                                   autocorrect: false,
                                   decoration: InputDecoration(
-                                    hintText: 'Masukkan username',
+                                    hintText: 'Masukkan email',
                                     prefixIcon: const Icon(
-                                      Icons.person_outline_rounded,
+                                      Icons.email_outlined,
                                     ),
                                     filled: true,
                                     fillColor: inputFill,
@@ -470,11 +485,9 @@ class _LoginScreenState extends State<LoginScreen>
                                   ),
                                   validator: (value) {
                                     final text = value?.trim() ?? '';
-                                    if (text.isEmpty) {
-                                      return 'Username wajib diisi';
-                                    }
-                                    if (text.length < 3) {
-                                      return 'Username minimal 3 karakter';
+                                    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+                                        .hasMatch(text)) {
+                                      return 'Masukkan alamat email yang valid';
                                     }
                                     return null;
                                   },
@@ -671,36 +684,6 @@ class _LoginScreenState extends State<LoginScreen>
                                     ),
                                   ),
                                 ],
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-
-                          // Info akun demo sementara
-                          _staggerItem(
-                            start: 0.72,
-                            end: 1.0,
-                            child: Center(
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 8,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: colorScheme.onSurface.withValues(
-                                    alpha: 0.05,
-                                  ),
-                                  borderRadius: BorderRadius.circular(99),
-                                ),
-                                child: Text(
-                                  'Akun demo: budgetin / budgetin123',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: colorScheme.onSurface.withValues(
-                                      alpha: 0.65,
-                                    ),
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
                               ),
                             ),
                           ),

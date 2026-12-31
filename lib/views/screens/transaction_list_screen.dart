@@ -111,12 +111,15 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
   void _openTransactionDetail(BuildContext context, TransactionModel tx) {
     final colorScheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primaryText =
-        isDark ? const Color(0xFFF8FAFC) : const Color(0xFF0F172A);
-    final mutedText =
-        isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
-    final borderColor =
-        isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
+    final primaryText = isDark
+        ? const Color(0xFFF8FAFC)
+        : const Color(0xFF0F172A);
+    final mutedText = isDark
+        ? const Color(0xFF94A3B8)
+        : const Color(0xFF64748B);
+    final borderColor = isDark
+        ? const Color(0xFF334155)
+        : const Color(0xFFE2E8F0);
     final catColor = _parseHexColor(tx.colorHex);
     final isIncome = tx.isIncome;
 
@@ -186,10 +189,11 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: (isIncome
-                            ? AppTheme.incomeColor
-                            : AppTheme.expenseColor)
-                        .withValues(alpha: 0.08),
+                    color:
+                        (isIncome
+                                ? AppTheme.incomeColor
+                                : AppTheme.expenseColor)
+                            .withValues(alpha: 0.08),
                     borderRadius: BorderRadius.circular(14),
                   ),
                   child: Row(
@@ -249,16 +253,19 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
                         ),
                         onPressed: () async {
                           Navigator.of(sheetContext).pop();
-                          final confirmed =
-                              await _confirmDeleteDialog(context, tx);
+                          final confirmed = await _confirmDeleteDialog(
+                            context,
+                            tx,
+                          );
                           if (!confirmed || !context.mounted) return;
-                          await context
-                              .read<TransactionProvider>()
-                              .deleteTransaction(tx.id);
+                          final provider = context.read<TransactionProvider>();
+                          final error = await provider.deleteTransaction(tx.id);
+                          if (!context.mounted) return;
+                          if (error != null) await provider.refresh();
                           if (!context.mounted) return;
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
-                              content: Text('"${tx.title}" dihapus.'),
+                              content: Text(error ?? '"${tx.title}" dihapus.'),
                               behavior: SnackBarBehavior.floating,
                             ),
                           );
@@ -341,19 +348,23 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
     final colorScheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
     final cardColor = isDark ? const Color(0xFF1E293B) : Colors.white;
-    final borderColor =
-        isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
-    final primaryText =
-        isDark ? const Color(0xFFF8FAFC) : const Color(0xFF0F172A);
-    final mutedText =
-        isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    final borderColor = isDark
+        ? const Color(0xFF334155)
+        : const Color(0xFFE2E8F0);
+    final primaryText = isDark
+        ? const Color(0xFFF8FAFC)
+        : const Color(0xFF0F172A);
+    final mutedText = isDark
+        ? const Color(0xFF94A3B8)
+        : const Color(0xFF64748B);
 
     final categories = <String>[
       'Semua',
       ...TransactionProvider.categoryColors.keys,
     ];
     final filtered = txProvider.filteredTransactions;
-    final hasActiveFilter = txProvider.selectedCategory != 'Semua' ||
+    final hasActiveFilter =
+        txProvider.selectedCategory != 'Semua' ||
         txProvider.searchQuery.trim().isNotEmpty;
 
     final filteredIncome = filtered
@@ -450,7 +461,7 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   itemCount: categories.length,
-                  separatorBuilder: (_, __) => const SizedBox(width: 8),
+                  separatorBuilder: (_, _) => const SizedBox(width: 8),
                   itemBuilder: (context, index) {
                     final cat = categories[index];
                     final selected = txProvider.selectedCategory == cat;
@@ -460,8 +471,9 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
                       selectedColor: colorScheme.primary,
                       labelStyle: TextStyle(
                         fontSize: 12,
-                        fontWeight:
-                            selected ? FontWeight.w700 : FontWeight.w500,
+                        fontWeight: selected
+                            ? FontWeight.w700
+                            : FontWeight.w500,
                         color: selected ? Colors.white : primaryText,
                       ),
                       side: BorderSide(
@@ -541,10 +553,7 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            label,
-            style: TextStyle(fontSize: 11.5, color: mutedText),
-          ),
+          Text(label, style: TextStyle(fontSize: 11.5, color: mutedText)),
           Flexible(
             child: FittedBox(
               fit: BoxFit.scaleDown,
@@ -595,6 +604,12 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
                 txProvider.errorMessage!,
                 textAlign: TextAlign.center,
                 style: TextStyle(color: primaryText),
+              ),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: txProvider.refresh,
+                icon: const Icon(Icons.refresh_rounded),
+                label: const Text('Coba Lagi'),
               ),
             ],
           ),
@@ -655,8 +670,7 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
 
     return RefreshIndicator(
       onRefresh: () async {
-        // Nanti diisi txProvider.fetchTransactions() saat sambung ke MockAPI
-        await Future.delayed(const Duration(milliseconds: 350));
+        await txProvider.refresh();
       },
       child: ListView.builder(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
@@ -681,11 +695,13 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
             direction: DismissDirection.endToStart,
             confirmDismiss: (_) => _confirmDeleteDialog(context, tx),
             onDismissed: (_) async {
-              await txProvider.deleteTransaction(tx.id);
+              final error = await txProvider.deleteTransaction(tx.id);
+              if (!context.mounted) return;
+              if (error != null) await txProvider.refresh();
               if (!context.mounted) return;
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
-                  content: Text('"${tx.title}" dihapus.'),
+                  content: Text(error ?? '"${tx.title}" dihapus.'),
                   behavior: SnackBarBehavior.floating,
                 ),
               );

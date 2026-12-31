@@ -1,74 +1,129 @@
-import 'dart:convert';
-
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kosku_app/config/supabase_config.dart';
+import 'package:kosku_app/models/transaction_model.dart';
 import 'package:kosku_app/providers/auth_provider.dart';
+import 'package:kosku_app/providers/transaction_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
-  setUp(() {
+  setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
+    await Supabase.initialize(
+      url: SupabaseConfig.url,
+      publishableKey: SupabaseConfig.publishableKey,
+    );
   });
 
-  test('demo profile survives logout and reloads on login', () async {
-    final auth = AuthProvider();
+  test(
+    'login and registration reject invalid email before network requests',
+    () async {
+      final auth = AuthProvider();
 
-    expect(
-      await auth.login(username: 'budgetin', password: 'budgetin123'),
-      isNull,
-    );
-    expect(await auth.updateProfile(displayName: 'Demo Baru'), isNull);
+      expect(
+        await auth.login(email: 'bukan-email', password: 'rahasia'),
+        'Masukkan alamat email yang valid.',
+      );
+      expect(
+        await auth.register(
+          email: 'bukan-email',
+          username: 'anak_kos',
+          password: 'rahasia',
+        ),
+        'Masukkan alamat email yang valid.',
+      );
+      expect(auth.isLoggedIn, isFalse);
+    },
+  );
 
-    final prefs = await SharedPreferences.getInstance();
-    final savedDemoProfile = jsonDecode(
-      prefs.getString('kosku_demo_profile')!,
-    ) as Map<String, dynamic>;
-    expect(savedDemoProfile['displayName'], 'Demo Baru');
+  test(
+    'profile validation rejects empty display names when signed out',
+    () async {
+      final auth = AuthProvider();
 
-    await auth.logout();
-    expect(prefs.getString('kosku_demo_profile'), isNotNull);
-    expect(prefs.getString('kosku_avatar_path'), isNull);
+      expect(
+        await auth.updateProfile(displayName: '  '),
+        'Nama panggilan tidak boleh kosong.',
+      );
+      expect(auth.displayName, 'Anak Kos');
+    },
+  );
 
-    final reloadedAuth = AuthProvider();
-    expect(
-      await reloadedAuth.login(username: 'budgetin', password: 'budgetin123'),
-      isNull,
-    );
-    expect(reloadedAuth.displayName, 'Demo Baru');
+  test('signed-out transaction provider has no sample account data', () {
+    final transactions = TransactionProvider();
+
+    expect(transactions.transactions, isEmpty);
+    expect(transactions.monthlyBudget, 0);
+    expect(transactions.hasBudgetTarget, isFalse);
+    expect(transactions.budgetStatus, 'Atur Budget');
+
+    transactions.dispose();
   });
 
-  test('registered profiles are isolated by username', () async {
-    final auth = AuthProvider();
-    expect(await auth.register(username: 'alice', password: 'secret1'), isNull);
-    expect(await auth.register(username: 'bob', password: 'secret2'), isNull);
+  test('budget settings enforce the Supabase profile constraints', () async {
+    final transactions = TransactionProvider();
 
-    expect(await auth.login(username: 'alice', password: 'secret1'), isNull);
-    expect(await auth.updateProfile(displayName: 'Alice Baru'), isNull);
-    await auth.logout();
+    expect(
+      await transactions.updateBudgetSettings(monthlyBudget: -1, paydayDay: 10),
+      'Budget bulanan tidak boleh kurang dari 0.',
+    );
+    expect(
+      await transactions.updateBudgetSettings(monthlyBudget: 0, paydayDay: 29),
+      'Tanggal kiriman harus antara 1 sampai 28.',
+    );
 
-    expect(await auth.login(username: 'bob', password: 'secret2'), isNull);
-    expect(await auth.updateProfile(displayName: 'Bob Baru'), isNull);
-    await auth.logout();
-
-    expect(await auth.login(username: 'alice', password: 'secret1'), isNull);
-    expect(auth.displayName, 'Alice Baru');
-    await auth.logout();
-
-    expect(await auth.login(username: 'bob', password: 'secret2'), isNull);
-    expect(auth.displayName, 'Bob Baru');
+    transactions.dispose();
   });
 
-  test('profile name validation does not mutate the active name', () async {
-    final auth = AuthProvider();
-    expect(
-      await auth.login(username: 'budgetin', password: 'budgetin123'),
-      isNull,
-    );
+  test('Supabase income and expense map to local transaction types', () {
+    final income = TransactionModel.fromJson({
+      'id': 'income-id',
+      'title': 'Uang Saku',
+      'amount': 1300000,
+      'type': 'income',
+      'category': 'Uang Saku',
+      'note': '',
+      'transaction_date': '2026-12-01',
+      'color_hex': '#10B981',
+      'receipt_path': '',
+    });
+    final expense = TransactionModel.fromJson({
+      'id': 'expense-id',
+      'title': 'Makan',
+      'amount': 25000,
+      'type': 'expense',
+      'category': 'Makan',
+      'note': '',
+      'transaction_date': '2026-12-02',
+      'color_hex': '#0F766E',
+      'receipt_path': '',
+    });
 
-    expect(await auth.updateProfile(displayName: '  '), isNotNull);
+    expect(income.type, 'pemasukan');
+    expect(income.databaseType, 'income');
+    expect(expense.type, 'pengeluaran');
+    expect(expense.databaseType, 'expense');
     expect(
-      await auth.updateProfile(displayName: List.filled(31, 'a').join()),
-      isNotNull,
+      income.toSupabaseJson(userId: 'user-id'),
+      containsPair('transaction_date', '2026-12-01'),
     );
-    expect(auth.displayName, 'Anak Kos');
+    expect(
+      income.toSupabaseJson(userId: 'user-id').values,
+      isNot(contains(null)),
+    );
+  });
+
+  test('unknown Supabase transaction types are rejected', () {
+    expect(
+      () => TransactionModel.fromJson({
+        'id': 'bad-id',
+        'title': 'Unknown',
+        'amount': 1,
+        'type': 'credit',
+        'category': 'Lainnya',
+        'transaction_date': '2026-12-01',
+      }),
+      throwsFormatException,
+    );
   });
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:kosku_app/core/formatters/thousands_separator_input_formatter.dart';
 import 'package:kosku_app/providers/transaction_provider.dart';
 import 'package:provider/provider.dart';
 
@@ -15,13 +16,11 @@ class _BudgetScreenState extends State<BudgetScreen> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _budgetController;
   late final TextEditingController _paydayController;
+  late final TransactionProvider _provider;
+  bool _settingsInitialized = false;
+  bool _isSaving = false;
 
-  static const List<int> _quickBudgets = [
-    1000000,
-    1500000,
-    2000000,
-    2500000,
-  ];
+  static const List<int> _quickBudgets = [1000000, 1500000, 2000000, 2500000];
 
   final NumberFormat _rupiahFormat = NumberFormat.currency(
     locale: 'id_ID',
@@ -32,23 +31,39 @@ class _BudgetScreenState extends State<BudgetScreen> {
   @override
   void initState() {
     super.initState();
-    final provider = context.read<TransactionProvider>();
+    _provider = context.read<TransactionProvider>();
     _budgetController = TextEditingController(
-      text: provider.monthlyBudget.toString(),
+      text: _formatBudgetInput(_provider.monthlyBudget),
     );
     _paydayController = TextEditingController(
-      text: provider.paydayDay.toString(),
+      text: _provider.paydayDay.toString(),
     );
+    _provider.addListener(_syncSettingsFromProfile);
+    _syncSettingsFromProfile();
+  }
+
+  void _syncSettingsFromProfile() {
+    if (_settingsInitialized || !_provider.isProfileLoaded) return;
+    _budgetController.text = _formatBudgetInput(_provider.monthlyBudget);
+    _paydayController.text = _provider.paydayDay.toString();
+    _settingsInitialized = true;
   }
 
   @override
   void dispose() {
+    _provider.removeListener(_syncSettingsFromProfile);
     _budgetController.dispose();
     _paydayController.dispose();
     super.dispose();
   }
 
   String _formatRupiah(int amount) => _rupiahFormat.format(amount);
+
+  String _formatBudgetInput(int amount) =>
+      NumberFormat.decimalPattern('id_ID').format(amount);
+
+  int? _parseBudgetInput(String value) =>
+      int.tryParse(value.replaceAll('.', '').trim());
 
   Color _parseHexColor(String hex) {
     final cleaned = hex.replaceFirst('#', '');
@@ -83,16 +98,27 @@ class _BudgetScreenState extends State<BudgetScreen> {
     }
   }
 
-  void _saveBudgetSettings() {
+  Future<void> _saveBudgetSettings() async {
     if (!_formKey.currentState!.validate()) return;
 
-    final monthlyBudget = int.parse(_budgetController.text.trim());
+    final monthlyBudget = _parseBudgetInput(_budgetController.text)!;
     final paydayDay = int.parse(_paydayController.text.trim());
+    setState(() => _isSaving = true);
 
-    context.read<TransactionProvider>().updateBudgetSettings(
-          monthlyBudget: monthlyBudget,
-          paydayDay: paydayDay,
+    final error = await _provider.updateBudgetSettings(
+      monthlyBudget: monthlyBudget,
+      paydayDay: paydayDay,
+    );
+    if (!mounted) return;
+    setState(() => _isSaving = false);
+    if (error != null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(error), behavior: SnackBarBehavior.floating),
         );
+      return;
+    }
 
     FocusScope.of(context).unfocus();
 
@@ -121,13 +147,37 @@ class _BudgetScreenState extends State<BudgetScreen> {
       ),
       body: Consumer<TransactionProvider>(
         builder: (context, provider, _) {
-          final remainingBudget = provider.monthlyBudget - provider.totalExpense;
+          if (!provider.isProfileLoaded) {
+            return Center(
+              child: provider.isLoading
+                  ? const CircularProgressIndicator()
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Text(
+                            provider.errorMessage ??
+                                'Data profil belum tersedia.',
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                        FilledButton.icon(
+                          onPressed: provider.refresh,
+                          icon: const Icon(Icons.refresh_rounded),
+                          label: const Text('Coba Lagi'),
+                        ),
+                      ],
+                    ),
+            );
+          }
+
+          final remainingBudget = provider.budgetCycleRemaining;
           final isOverBudget = remainingBudget < 0;
           final statusColor = _statusColor(provider.expensePercent, scheme);
 
           // Hitung rincian pengeluaran per kategori
-          final expenses =
-              provider.transactions.where((tx) => !tx.isIncome).toList();
+          final expenses = provider.budgetCycleExpenses;
           final Map<String, int> categoryTotals = {
             for (final key in TransactionProvider.categoryColors.keys)
               if (key != 'Uang Saku') key: 0,
@@ -151,6 +201,10 @@ class _BudgetScreenState extends State<BudgetScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (provider.errorMessage != null) ...[
+                  _buildRequestError(provider),
+                  const SizedBox(height: 12),
+                ],
                 // 1. Kartu Ringkasan Anggaran
                 _buildSummaryCard(
                   theme: theme,
@@ -182,11 +236,22 @@ class _BudgetScreenState extends State<BudgetScreen> {
                         scheme: scheme,
                         icon: Icons.savings_rounded,
                         iconColor: statusColor,
-                        label: 'Batas Aman / Hari',
-                        value: _formatRupiah(provider.dailySafeLimit),
+                        label: 'Batas Budget / Hari',
+                        value: provider.hasBudgetTarget
+                            ? _formatRupiah(provider.dailySafeLimit)
+                            : 'Belum diatur',
                       ),
                     ),
                   ],
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 8, left: 4, right: 4),
+                  child: Text(
+                    'Batas harian = sisa budget siklus dibagi sisa hari menuju kiriman. Sesuaikan juga dengan uang yang tersedia.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
                 ),
                 const SizedBox(height: 20),
 
@@ -206,11 +271,13 @@ class _BudgetScreenState extends State<BudgetScreen> {
                   _buildEmptyCategoryCard(theme: theme, scheme: scheme)
                 else
                   ...sortedCategories.map((entry) {
-                    final ratio = provider.totalExpense > 0
-                        ? (entry.value / provider.totalExpense).clamp(0.0, 1.0)
+                    final ratio = provider.budgetCycleExpenseTotal > 0
+                        ? (entry.value / provider.budgetCycleExpenseTotal)
+                              .clamp(0.0, 1.0)
                         : 0.0;
                     final percent = (ratio * 100).round();
-                    final hex = TransactionProvider.categoryColors[entry.key] ??
+                    final hex =
+                        TransactionProvider.categoryColors[entry.key] ??
                         '#64748B';
                     final catColor = _parseHexColor(hex);
 
@@ -233,6 +300,32 @@ class _BudgetScreenState extends State<BudgetScreen> {
     );
   }
 
+  Widget _buildRequestError(TransactionProvider provider) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: scheme.errorContainer,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              provider.errorMessage!,
+              style: TextStyle(color: scheme.onErrorContainer),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Muat ulang',
+            onPressed: provider.refresh,
+            icon: Icon(Icons.refresh_rounded, color: scheme.onErrorContainer),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildSummaryCard({
     required ThemeData theme,
     required ColorScheme scheme,
@@ -241,14 +334,14 @@ class _BudgetScreenState extends State<BudgetScreen> {
     required bool isOverBudget,
     required Color statusColor,
   }) {
+    final hasBudgetTarget = provider.hasBudgetTarget;
+
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: scheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: statusColor.withValues(alpha: 0.28),
-        ),
+        border: Border.all(color: statusColor.withValues(alpha: 0.28)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -256,8 +349,10 @@ class _BudgetScreenState extends State<BudgetScreen> {
           Row(
             children: [
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
                 decoration: BoxDecoration(
                   color: statusColor.withValues(alpha: 0.14),
                   borderRadius: BorderRadius.circular(999),
@@ -279,7 +374,9 @@ class _BudgetScreenState extends State<BudgetScreen> {
               ),
               const Spacer(),
               Text(
-                '${provider.expensePercent}% terpakai',
+                hasBudgetTarget
+                    ? '${provider.expensePercent}% terpakai'
+                    : 'Belum diatur',
                 style: theme.textTheme.labelLarge?.copyWith(
                   color: statusColor,
                   fontWeight: FontWeight.bold,
@@ -287,22 +384,46 @@ class _BudgetScreenState extends State<BudgetScreen> {
               ),
             ],
           ),
+          const SizedBox(height: 8),
+          Text(
+            'Siklus kiriman: '
+            '${DateFormat('d MMM yyyy', 'id_ID').format(provider.currentBudgetCycle.startDate)}'
+            ' – '
+            '${DateFormat('d MMM yyyy', 'id_ID').format(provider.currentBudgetCycle.endDate)}',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
           const SizedBox(height: 14),
           Text(
-            isOverBudget ? 'Melebihi Budget' : 'Sisa Budget Bulan Ini',
+            isOverBudget
+                ? 'Melebihi Budget Siklus'
+                : hasBudgetTarget
+                ? 'Sisa Budget Siklus Ini'
+                : 'Target budget belum diatur',
             style: theme.textTheme.bodySmall?.copyWith(
               color: scheme.onSurfaceVariant,
             ),
           ),
           const SizedBox(height: 4),
           Text(
-            isOverBudget
+            !hasBudgetTarget
+                ? 'Atur target budget di bagian bawah'
+                : isOverBudget
                 ? '-${_formatRupiah(remainingBudget.abs())}'
                 : _formatRupiah(remainingBudget),
-            style: theme.textTheme.headlineSmall?.copyWith(
-              fontWeight: FontWeight.w800,
-              color: isOverBudget ? Colors.red.shade600 : scheme.onSurface,
-            ),
+            style:
+                (hasBudgetTarget
+                        ? theme.textTheme.headlineSmall
+                        : theme.textTheme.bodyLarge)
+                    ?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: isOverBudget
+                          ? Colors.red.shade600
+                          : hasBudgetTarget
+                          ? scheme.onSurface
+                          : scheme.primary,
+                    ),
           ),
           const SizedBox(height: 14),
           ClipRRect(
@@ -326,13 +447,13 @@ class _BudgetScreenState extends State<BudgetScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                'Terpakai: ${_formatRupiah(provider.totalExpense)}',
+                'Terpakai: ${_formatRupiah(provider.budgetCycleExpenseTotal)}',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: scheme.onSurfaceVariant,
                 ),
               ),
               Text(
-                'Target: ${_formatRupiah(provider.monthlyBudget)}',
+                'Target: ${hasBudgetTarget ? _formatRupiah(provider.monthlyBudget) : 'Belum diatur'}',
                 style: theme.textTheme.bodySmall?.copyWith(
                   fontWeight: FontWeight.w600,
                 ),
@@ -349,8 +470,11 @@ class _BudgetScreenState extends State<BudgetScreen> {
             ),
             child: Row(
               children: [
-                Icon(Icons.lightbulb_outline_rounded,
-                    size: 18, color: statusColor),
+                Icon(
+                  Icons.lightbulb_outline_rounded,
+                  size: 18,
+                  color: statusColor,
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -379,9 +503,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
       decoration: BoxDecoration(
         color: scheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: scheme.outlineVariant.withValues(alpha: 0.5),
-        ),
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -417,9 +539,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
       decoration: BoxDecoration(
         color: scheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: scheme.outlineVariant.withValues(alpha: 0.5),
-        ),
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
       ),
       child: Form(
         key: _formKey,
@@ -442,11 +562,11 @@ class _BudgetScreenState extends State<BudgetScreen> {
             TextFormField(
               controller: _budgetController,
               keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              inputFormatters: [ThousandsSeparatorInputFormatter()],
               decoration: InputDecoration(
                 labelText: 'Target Budget Bulanan',
                 prefixText: 'Rp ',
-                hintText: 'Contoh: 1500000',
+                hintText: 'Contoh: 1.500.000',
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(14),
                 ),
@@ -456,12 +576,12 @@ class _BudgetScreenState extends State<BudgetScreen> {
                 if (text.isEmpty) {
                   return 'Target budget wajib diisi';
                 }
-                final parsed = int.tryParse(text);
+                final parsed = _parseBudgetInput(text);
                 if (parsed == null) {
                   return 'Masukkan format angka yang valid';
                 }
-                if (parsed < 50000) {
-                  return 'Minimal target budget Rp 50.000';
+                if (parsed < 0) {
+                  return 'Target budget tidak boleh kurang dari Rp 0';
                 }
                 return null;
               },
@@ -471,12 +591,16 @@ class _BudgetScreenState extends State<BudgetScreen> {
               spacing: 8,
               runSpacing: 8,
               children: _quickBudgets.map((nominal) {
-                final label = '${(nominal / 1000000).toStringAsFixed(nominal % 1000000 == 0 ? 0 : 1)} jt';
+                final label =
+                    '${(nominal / 1000000).toStringAsFixed(nominal % 1000000 == 0 ? 0 : 1)} jt';
                 return ActionChip(
                   label: Text('Rp $label'),
                   onPressed: () {
                     setState(() {
-                      _budgetController.text = nominal.toString();
+                      _budgetController.text = _formatBudgetInput(nominal);
+                      _budgetController.selection = TextSelection.collapsed(
+                        offset: _budgetController.text.length,
+                      );
                     });
                   },
                 );
@@ -515,9 +639,11 @@ class _BudgetScreenState extends State<BudgetScreen> {
               width: double.infinity,
               height: 48,
               child: FilledButton.icon(
-                onPressed: _saveBudgetSettings,
+                onPressed: _isSaving ? null : _saveBudgetSettings,
                 icon: const Icon(Icons.check_circle_outline_rounded),
-                label: const Text('Simpan Pengaturan Budget'),
+                label: Text(
+                  _isSaving ? 'Menyimpan...' : 'Simpan Pengaturan Budget',
+                ),
               ),
             ),
           ],
@@ -535,9 +661,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
       decoration: BoxDecoration(
         color: scheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: scheme.outlineVariant.withValues(alpha: 0.5),
-        ),
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
       ),
       child: Column(
         children: [
